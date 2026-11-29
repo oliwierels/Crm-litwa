@@ -41,7 +41,7 @@
         <div class="dp-tag">{{ l.contact_name or '' }} {{ l.contact_phone or '' }} {{ l.contact_email or '' }}</div></div>
       <div><span class="stage-badge" style="background:{{ stage_colors.get(l.stage,'#888') }}22;color:{{ stage_colors.get(l.stage,'#888') }}">{{ l.stage }}</span>
         {% if l.clickup_pending %}<div class="dp-tag">czeka w „Z ClickUp”</div>{% endif %}</div>
-      <div>{{ (l.value_pln|pln ~ ' ' ~ (l.currency or 'EUR')) if l.value_pln else '—' }}</div>
+      <div>{{ (l.value_pln|pln ~ ' ' ~ (l.currency or mkt.currency)) if l.value_pln else '—' }}</div>
       <div class="dp-tag">{{ l.source or '—' }} · dodany {{ to_local(l.created_at).strftime('%d.%m %H:%M') if l.created_at }}
         · {{ l.activities|length }} wpisów</div>
       <div>{% if not loop.first and untouched(l) %}<span class="dp-safe">nietknięta kopia</span>{% endif %}</div>

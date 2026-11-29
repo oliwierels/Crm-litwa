@@ -1,6 +1,7 @@
 {% extends "crm/base.html" %}
+{# rynek kalkulatora: w CRM LT/DE wybrany (Litwa / Niemcy), w CRM PL — Polska; cur = waluta jego cennika #}
 {% block title %}Kalkulator wyceny – {{ crm_brand }}{% endblock %}
-{% block page_title %}🧮 Kalkulator wyceny {{ calc_market.flag }} {{ calc_market.name }}{% endblock %}
+{% block page_title %}{% set cm = calc_market if calc_market is defined else mkt %}🧮 Kalkulator wyceny{% if all_mkts|length > 1 %} {{ cm.flag }} {{ cm.name }}{% endif %}{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -27,6 +28,8 @@
 {% endblock %}
 
 {% block content %}
+{% set cm = calc_market if calc_market is defined else mkt %}
+{% set cur = 'zł' if cm.currency == 'PLN' else '€' %}
 {% set opt = result.options.get(dep) if result else none %}
 <div class="kc-grid">
   <form method="get" class="panel" id="kcForm">
@@ -38,7 +41,7 @@
       {% endif %}
       <div>
         <label>Miejsce wydarzenia</label>
-        <input type="text" name="cel" value="{{ dest }}" placeholder="np. {{ 'Kaunas' if calc_market.code == 'lt' else 'Berlin' }} albo adres" maxlength="200" autofocus>
+        <input type="text" name="cel" value="{{ dest }}" placeholder="np. {{ {'lt': 'Kaunas', 'de': 'Berlin'}.get(cm.code, 'Gdańsk') }} albo adres" maxlength="200" autofocus>
       </div>
       <div>
         <label>Czas na miejscu</label>
@@ -60,7 +63,7 @@
         {% if start is not none %}<div class="kc-sub" style="margin-top:4px">{{ start_text }}–{{ end_text }}{% if night %} · {{ fmt_num(night) }} h po {{ cfg.night_from }}:00{% else %} · bez godzin nocnych{% endif %}</div>{% endif %}
       </div>
       <div>
-        <label>Km liczone od</label>
+        <label>{{ 'Wyjazd z' if cm.code == 'pl' else 'Km liczone od' }}</label>
         <div class="kc-seg">
           {% for key, name in departures.items() %}
           <label class="{{ 'on' if key == dep }}"><input type="radio" name="z" value="{{ key }}" {{ 'checked' if key == dep }} onchange="this.form.submit()">{{ name }}</label>
@@ -75,10 +78,16 @@
       <button class="btn btn-primary btn-sm">Policz</button>
       <div class="kc-rules">
         Cennik: 8 h = {{ fmt_zl(cfg.base) }}, 4 h = 6/8, 2 h = 1/2 tej ceny. Każda godzina po {{ cfg.night_from }}:00
-        (do {{ cfg.night_to }}:00) liczy się × {{ cfg.night_mult }} stawki godzinowej. Dojazd: {{ ('%.2f'|format(cfg.rate)).replace('.', ',') }} € za km
+        (do {{ cfg.night_to }}:00) liczy się × {{ cfg.night_mult }} stawki godzinowej. Dojazd: {{ ('%.2f'|format(cfg.rate)).replace('.', ',') }} {{ cur }} za km
+        {% if cfg.lodging_km %}{# Polska: nocleg dopiero daleko, bliżej codzienny powrót #}
+        w jedną stronę × 2, powyżej {{ cfg.lodging_km }} km + {{ fmt_zl(cfg.lodging) }} za nocleg. Dojazd (z noclegiem) może być najwyżej {{ cfg.share }}% ceny — jeśli wychodzi więcej, cena rośnie tak, żeby się zmieścił.
+        Kilka dni: 2 dni −{{ cfg.disc[2] }}%, 3 i więcej −{{ cfg.disc[3] }}% od całości; do {{ cfg.lodging_km }} km ekipa wraca codziennie
+        (dojazd za każdy dzień), dalej zostaje na miejscu (jeden dojazd + nocleg za każdy dzień).
+        {% else %}
         w jedną stronę × 2, liczony {{ cfg.calc_from }}. Nocleg jest zawsze: {{ fmt_zl(cfg.lodging) }} za każdy dzień wynajmu.
         Dojazd z noclegami może być najwyżej {{ cfg.share }}% ceny — jeśli wychodzi więcej, cena rośnie tak, żeby się zmieścił.
         Kilka dni: 2 dni −{{ cfg.disc[2] }}%, 3 i więcej −{{ cfg.disc[3] }}% od całości (jeden dojazd, ekipa zostaje na miejscu).
+        {% endif %}
         {% if cfg.min %}Cena minimalna: {{ fmt_zl(cfg.min) }} netto.{% endif %}
         Km z mapy są szacunkowe (linia prosta × 1,25) — wpisz własne, jeśli znasz trasę.
       </div>
@@ -96,7 +105,7 @@
         {% set q = opt.quote %}
         <div class="kc-sub">{{ opt.label }} → {{ result.place }} · ≈{{ q.km }} km w jedną stronę · {{ q.hours }} h na miejscu{% if start is not none %} ({{ start_text }}–{{ end_text }}){% endif %}{% if q.days > 1 %} · <b style="color:var(--text)">{{ q.days }} dni</b>{% endif %}</div>
         <div class="kc-total">{{ fmt_zl(q.total) }} <span style="font-size:14px;font-weight:600;color:var(--muted)">netto</span></div>
-        <div class="kc-sub">do oferty (pełne setki, od 25 € w górę): <b style="color:var(--text)">{{ fmt_zl(q.rounded) }}</b></div>
+        <div class="kc-sub">do oferty ({{ 'w górę do ' ~ cfg.round ~ ' zł' if cm.code == 'pl' else 'pełne setki, od 25 € w górę' }}): <b style="color:var(--text)">{{ fmt_zl(q.rounded) }}</b></div>
         {% if q.raise_by %}
         <div class="kc-warn">⚠️ Dojazd{{ ' z noclegiem' if q.lodging }} wychodził ponad {{ cfg.share }}% ceny — cena podniesiona o {{ fmt_zl(q.raise_by) }}, żeby był {{ cfg.share }}%.</div>
         {% endif %}
@@ -105,8 +114,8 @@
           <div class="kc-row"><span>Czas na miejscu ({{ q.hours }} h){{ pd }}</span><span>{{ fmt_zl(q.base) }}</span></div>
           {% if q.night_extra %}<div class="kc-row"><span>Dopłata nocna: {{ fmt_num(q.night) }} h po {{ cfg.night_from }}:00 × {{ cfg.night_mult }} ({{ fmt_zl(q.hourly) }}/h){{ pd }}</span><span>+{{ fmt_zl(q.night_extra) }}</span></div>{% endif %}
           {% if q.days > 1 %}<div class="kc-row"><span>Na miejscu razem ({{ q.days }} dni)</span><span>{{ fmt_zl(q.onsite) }}</span></div>{% endif %}
-          <div class="kc-row"><span>Dojazd: {{ q.km }} km × 2 × {{ ('%.2f'|format(cfg.rate)).replace('.', ',') }} €{% if q.round_trips > 1 %} × {{ q.round_trips }} (codzienny powrót){% endif %}</span><span>{{ fmt_zl(q.travel) }}</span></div>
-          {% if q.lodging %}<div class="kc-row"><span>Nocleg{% if q.nights > 1 %}: {{ q.nights }} × {{ fmt_zl(cfg.lodging) }}{% endif %}</span><span>+{{ fmt_zl(q.lodging) }}</span></div>{% endif %}
+          <div class="kc-row"><span>Dojazd: {{ q.km }} km × 2 × {{ ('%.2f'|format(cfg.rate)).replace('.', ',') }} {{ cur }}{% if q.round_trips > 1 %} × {{ q.round_trips }} (codzienny powrót){% endif %}</span><span>{{ fmt_zl(q.travel) }}</span></div>
+          {% if q.lodging %}<div class="kc-row"><span>Nocleg{% if cfg.lodging_km %} (powyżej {{ cfg.lodging_km }} km){% endif %}{% if q.nights > 1 %}: {{ q.nights }} × {{ fmt_zl(cfg.lodging) }}{% endif %}</span><span>+{{ fmt_zl(q.lodging) }}</span></div>{% endif %}
           {% if q.raise_by %}<div class="kc-row"><span>Podniesienie (limit dojazdu {{ cfg.share }}%)</span><span>{{ fmt_zl(q.raise_by) }}</span></div>{% endif %}
           {% if q.min_raise %}<div class="kc-row"><span>Cena minimalna {{ fmt_zl(q.min) }}</span><span>+{{ fmt_zl(q.min_raise) }}</span></div>{% endif %}
           {% if q.discount %}

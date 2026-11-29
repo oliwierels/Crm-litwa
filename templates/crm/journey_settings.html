@@ -3,6 +3,7 @@
 {% block page_title %}Customer Journey — ustawienia{% endblock %}
 {% block topbar_actions %}
 <a href="{{ url_for('crm_journey') }}" class="btn btn-secondary btn-sm">← Tablica</a>
+{% if has_route('crm_robot_agents') %}<a href="{{ url_for('crm_robot_agents') }}" class="btn btn-secondary btn-sm">🤖 Agenci robota (ElevenLabs)</a>{% endif %}
 {% endblock %}
 
 {% block content %}
@@ -36,6 +37,21 @@
         <div><label>Termin płatności — dni od wystawienia</label><input type="number" name="payment_days" min="0" max="120" value="{{ payment_days }}"></div>
         <label style="display:flex;gap:6px;align-items:center;margin-top:18px"><input type="checkbox" name="ksef" value="1" style="width:auto" {{ 'checked' if ksef }}> Domyślnie wysyłaj fakturę do KSeF</label>
       </div>
+      {% if issuers is defined and issuers|length > 1 %}{# kilka kont inFakt (CRM PL) #}
+      <div style="font-weight:600;font-size:12.5px">Wystawcy faktur (osobne konta inFakt)</div>
+      <div><label>Domyślny wystawca w okienku „Wystaw fakturę”</label>
+        <select name="invoice_issuer">{% for i in issuers %}<option value="{{ i.code }}" {{ 'selected' if i.code == default_issuer }}>{{ i.label }}</option>{% endfor %}</select></div>
+      {% for i in issuers if i.code %}
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border-left:3px solid var(--border);padding-left:10px">
+        <div style="grid-column:1/-1;font-size:12px"><b>{{ i.label }}</b> <span style="color:var(--green)">— klucz INFAKT_API_KEY_{{ i.code|upper }} ustawiony</span></div>
+        <div><label>Konto bankowe (puste = domyślne z jego inFakt)</label><input type="text" name="bank_account_{{ i.code }}" value="{{ i.bank_account }}" placeholder="PL61 1090 …"></div>
+        <div><label>Bank</label><input type="text" name="bank_name_{{ i.code }}" value="{{ i.bank_name }}"></div>
+        <div><label>Domyślna stawka VAT na fakturze</label>
+          <select name="vat_{{ i.code }}"><option value="" {{ 'selected' if not i.vat }}>— wybierz —</option>
+            {% for t in tax_symbols %}<option value="{{ t }}" {{ 'selected' if i.vat == t }}>{{ t ~ '%' if t.isdigit() else t }}</option>{% endfor %}</select></div>
+      </div>
+      {% endfor %}
+      {% endif %}
       <div><label>Link do opinii (np. Google) — trafia do prośby o opinię po wydarzeniu</label><input type="text" name="review_link" value="{{ review_link }}" placeholder="https://g.page/r/…"></div>
       <div style="font-size:11.5px;color:var(--muted)">Podpisana umowa bez bazy wiedzy jest zawsze czerwona; z bazą — odhaczona (zielony pasek).</div>
       <button class="btn btn-primary">Zapisz</button>
@@ -43,7 +59,7 @@
   </form>
 
   <div class="panel">
-    <div class="panel-header"><i class="bi bi-file-earmark-word"></i> Wzór umowy (DOCX) — {{ mkt.flag }} {{ mkt.name }}, umowa {{ mkt.lang_in_pl }}</div>
+    <div class="panel-header"><i class="bi bi-file-earmark-word"></i> Wzór umowy (DOCX){% if all_mkts|length > 1 %} — {{ mkt.flag }} {{ mkt.name }}, umowa {{ mkt.lang_in_pl }}{% endif %}</div>
     <div class="panel-body gap10" style="font-size:12.5px">
       <div>Teraz: <b>{{ 'wgrany plik „' ~ template_name ~ '”' if template_name else 'nasz tekst umowy z CRM' }}</b>.
         CRM wpisuje do wzoru to, co wie (daty, miejsce, cena, robot), a dane klienta zostawia wykropkowane — klient uzupełnia je sam.</div>

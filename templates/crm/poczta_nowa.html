@@ -1,30 +1,40 @@
 {% extends "crm/base.html" %}
 {% block title %}Nowy mail – 33bots CRM{% endblock %}
 {% block page_title %}<a href="{{ url_for('crm_mail') }}" style="color:var(--muted);font-weight:400;text-decoration:none">📬 Poczta</a> / {{ 'Odpowiedź' if reply else ('Przekazanie' if fwd else 'Nowy mail') }}{% endblock %}
+{# Dwa tryby według rynku (market.py: translate_mail): CRM LT/DE — piszesz po polsku, obok wersja w języku klienta
+   (pola subject_out / body_out, szkic Claude’a w obu językach); CRM PL — jedna kolumna (subject / body). #}
 
 {% block extra_head %}
 <style>
+{% if mkt.translate_mail %}
 .mc-grid { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
 .mc-col { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; min-width:0; }
 .mc-col h4 { margin:0 0 8px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); display:flex; align-items:center; gap:8px; }
 .mc-col textarea { width:100%; min-height:300px; font-size:13px; line-height:1.55; resize:vertical; }
 .mc-out { background:color-mix(in srgb, var(--accent) 5%, var(--panel)); }
+{% endif %}
 .mc-head { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; display:grid; grid-template-columns: 80px 1fr; gap:8px 10px; align-items:center; font-size:12.5px; }
 .mc-head label { color:var(--muted); }
+{% if not mkt.translate_mail %}
+.mc-col { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; max-width:980px; }
+.mc-col textarea { width:100%; min-height:320px; font-size:13px; line-height:1.55; resize:vertical; }
+{% endif %}
 .mc-sig { white-space:pre-wrap; font-size:12px; color:var(--muted); border-top:1px dashed var(--border); margin-top:8px; padding-top:6px; }
 .mc-status { font-size:11.5px; color:var(--muted); }
-.mc-ai { background:color-mix(in srgb, var(--accent) 8%, var(--panel)); border:1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; }
+.mc-ai { background:color-mix(in srgb, var(--accent) 8%, var(--panel)); border:1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius:var(--radius); padding:12px 14px; margin-bottom:14px;{% if not mkt.translate_mail %} max-width:980px;{% endif %} }
 .mc-ai-head { font-weight:700; font-size:13px; margin-bottom:8px; }
 .mc-ai textarea { width:100%; font-size:13px; line-height:1.5; resize:vertical; }
 .mc-ai details { margin-top:6px; font-size:12px; }
 .mc-ai summary { cursor:pointer; color:var(--accent); margin-bottom:4px; }
-@media (max-width: 900px) { .mc-grid { grid-template-columns: 1fr; } .mc-head { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { {% if mkt.translate_mail %}.mc-grid { grid-template-columns: 1fr; } {% endif %}.mc-head { grid-template-columns: 1fr; } }
 </style>
 {% endblock %}
 
 {% block content %}
+{% set tr = mkt.translate_mail %}
+{% set tld = (mkt.domain or '33bots.pl').rsplit('.', 1)[-1] %}
 {% if not boxes %}
-<div class="panel" style="padding:20px">⚠️ Nie ma skrzynki, z której można wysłać — ustaw w Railway <code>MAIL_PASSWORD</code> (wspólne hasło skrzynek) albo hasła poszczególnych skrzynek.</div>
+<div class="panel" style="padding:20px">⚠️ Nie ma skrzynki, z której można wysłać — ustaw w Railway hasła skrzynek (SMTP_PASS_&lt;IMIĘ&gt;, INBOX_IMAP_PASS albo MAIL_PASSWORD).</div>
 {% else %}
 <form id="mc-form" enctype="multipart/form-data" onsubmit="return mcSend(event)">
   <input type="hidden" name="reply" value="{{ reply.id if reply else '' }}">
@@ -42,7 +52,7 @@
       {% for b in boxes %}<option value="{{ b.login }}" {{ 'selected' if b.login == from_box }}>{{ b.label }} &lt;{{ b.login }}&gt;</option>{% endfor %}
     </select>
     <label>Do</label>
-    <input type="text" name="to" value="{{ to }}" placeholder="adres@klienta.lt, drugi@adres.lt" required>
+    <input type="text" name="to" value="{{ to }}" placeholder="adres@klienta.{{ tld }}, drugi@adres.{{ tld }}" required>
     <label>DW</label>
     <input type="text" name="cc" value="{{ cc }}" placeholder="(opcjonalnie)">
     <label>Załączniki</label>
@@ -52,24 +62,25 @@
 
   <div class="mc-ai">
     <div class="mc-ai-head">✨ Claude napisze maila
-      <span class="mc-status">— {{ 'widzi maila, na który odpowiadasz' if reply else ('widzi przekazywanego maila' if fwd else 'opisz, co ma być w mailu') }}{{ ', wątek' if reply }}{{ ' i dane leada (cena z kalkulatora, daty, miejsce)' if lead or reply }}</span></div>
+      {% if tr %}<span class="mc-status">— {{ 'widzi maila, na który odpowiadasz' if reply else ('widzi przekazywanego maila' if fwd else 'opisz, co ma być w mailu') }}{{ ', wątek' if reply }}{{ ' i dane leada (cena z kalkulatora, daty, miejsce)' if lead or reply }}</span></div>
+      {% else %}<span class="mc-status">— {{ 'widzi maila, na który odpowiadasz, i wątek' if reply else ('widzi przekazywanego maila' if fwd else 'opisz, co ma być w mailu') }}{{ ' oraz dane leada' if lead or reply }}</span></div>{% endif %}
     {% if task %}<div style="font-size:12px;margin-bottom:6px">📋 Sprawa z przeglądu poczty: <b>{{ task.title }}</b> — {{ task.reason }}</div>{% endif %}
-    <textarea id="mc-ai-instr" rows="2" placeholder="{{ 'Np.: odpisz, że 12 grudnia jest wolny, cena jak w CRM, i poproś o adres sali' if reply else 'Np.: napisz do klienta, że wysyłamy umowę i prosimy o dane do faktury' }}">{{ ai_instruction }}</textarea>
+    <textarea id="mc-ai-instr" rows="2" placeholder="{{ ('Np.: odpisz, że 12 grudnia jest wolny, cena ' ~ ('jak w CRM' if tr else '6 500 zł netto') ~ ', i poproś o adres sali') if reply else 'Np.: napisz do klienta, że wysyłamy umowę i prosimy o dane do faktury' }}">{{ ai_instruction }}</textarea>
     <details id="mc-ai-paste-wrap"><summary>Wklej treść maila albo notatkę (opcjonalnie)</summary>
       <textarea id="mc-ai-paste" rows="5" placeholder="Wklej tu np. starego maila klienta — Claude odpowie na niego."></textarea></details>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px">
       <button type="button" class="btn btn-primary btn-sm" id="mc-ai-btn" onclick="mcGenerate()">✨ Wygeneruj</button>
-      <span class="mc-status">Ctrl+Enter · pisze po polsku (lewa) i od razu {{ lang_names.get(target_lang, target_lang) }} (prawa) — wszystko możesz poprawić przed wysłaniem. Jeśli coś już napisałeś, Claude to poprawi.</span>
+      <span class="mc-status">Ctrl+Enter · {% if tr %}pisze po polsku (lewa) i od razu {{ lang_names.get(target_lang, target_lang) }} (prawa) — {% endif %}wszystko możesz poprawić przed wysłaniem. Jeśli coś już napisałeś, Claude to poprawi.</span>
       <span class="mc-status" id="mc-ai-msg" style="color:var(--text)"></span>
     </div>
   </div>
 
   <div class="mc-ai" style="background:color-mix(in srgb, var(--green) 7%, var(--panel));border-color:color-mix(in srgb, var(--green) 35%, var(--border))">
     <div class="mc-ai-head">📄 Oferta PDF do tego maila
-      <span class="mc-status">— Claude przygotuje PDF {{ lang_names.get(target_lang, target_lang) }} (ten sam wygląd co oferty z CRM), a CRM doda go jako załącznik</span></div>
+      <span class="mc-status">— Claude przygotuje PDF {% if tr %}{{ lang_names.get(target_lang, target_lang) }} {% endif %}(ten sam wygląd co oferty z CRM), a CRM doda go jako załącznik</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <label style="font-size:12px;color:var(--muted)">Cena netto</label>
-      <input type="text" id="mc-of-price" value="{{ offer_price }}" placeholder="np. 2 100 €" style="width:130px">
+      <input type="text" id="mc-of-price" value="{{ offer_price }}" placeholder="{{ 'np. 6 500 zł' if mkt.currency == 'PLN' else 'np. 2 100 €' }}" style="width:130px">
       <input type="text" id="mc-of-instr" placeholder="Co ma być w ofercie (opcjonalnie), np. 4 h w strefie VIP, powitanie gości" style="flex:1;min-width:240px">
       <button type="button" class="btn btn-primary btn-sm" id="mc-of-btn" onclick="mcOffer()">📄 Wygeneruj ofertę PDF</button>
     </div>
@@ -77,6 +88,7 @@
     <div class="mc-status" id="mc-of-out" style="margin-top:6px;color:var(--text)"></div>
   </div>
 
+{% if tr %}
   <div class="mc-grid">
     <div class="mc-col">
       <h4>🇵🇱 Piszesz po polsku</h4>
@@ -99,6 +111,16 @@
       </div>
     </div>
   </div>
+{% else %}
+  <div class="mc-col">
+    <input type="text" name="subject" id="mc-subj" value="{{ subject }}" placeholder="Temat" style="width:100%;margin-bottom:8px" required>
+    {% if draft %}<div style="background:#6366f11a;border:1px solid #6366f155;border-radius:8px;padding:6px 10px;margin-bottom:6px;font-size:12px">✉️ Szkic pierwszej odpowiedzi dla osoby prywatnej (krótki pakiet, cena z kalkulatora, pytanie o budżet). Sprawdź i popraw — wyjdzie dopiero po kliknięciu „Wyślij”.</div>{% endif %}
+    <textarea name="body" id="mc-body" placeholder="Treść maila — albo kliknij „✨ Wygeneruj”." required>{{ draft_body or '' }}</textarea>
+    <label style="display:flex;gap:6px;align-items:center;font-size:12px;margin-top:6px;color:var(--text)"><input type="checkbox" name="signature" value="1" checked onchange="mcSig()"> Dodaj podpis</label>
+    <notr class="mc-sig" id="mc-sig" style="display:block"></notr>
+    {% if quoted %}<details style="margin-top:6px"><summary style="cursor:pointer;color:var(--accent);font-size:12px">Cytowana wiadomość (dołączy się pod spodem)</summary><notr class="mc-sig" style="display:block">{{ quoted }}</notr></details>{% endif %}
+  </div>
+{% endif %}
   <div style="display:flex;gap:10px;align-items:center;margin-top:14px">
     <button class="btn btn-primary" id="mc-send">📨 Wyślij</button>
     <span id="mc-msg" class="mc-status"></span>
@@ -108,6 +130,8 @@
 {% endblock %}
 
 {% block scripts %}
+{% if boxes %}
+{% set tr = mkt.translate_mail %}
 <script>
 const MC_SIGS = {{ signatures|tojson }};
 const MC_AI = {{ 'true' if ai_ok else 'false' }};
@@ -117,6 +141,7 @@ function mcSig() {
   el.textContent = on ? (MC_SIGS[document.getElementById('mc-from').value] || '') : '';
 }
 mcSig();
+{% if tr %}
 let mcTimer = null, mcSeq = 0, mcTouched = false;
 document.getElementById('mc-body-out').addEventListener('input', () => { mcTouched = true; });
 ['mc-body', 'mc-subj'].forEach(id => document.getElementById(id).addEventListener('input', () => {
@@ -140,6 +165,7 @@ function mcTranslate() {
       document.getElementById('mc-msg').textContent = '✅ Przetłumaczono — sprawdź i wyślij';
     }).catch(() => { document.getElementById('mc-msg').textContent = '⚠️ Błąd połączenia — kliknij „Przetłumacz”.'; });
 }
+{% endif %}
 async function mcGenerate() {
   const btn = document.getElementById('mc-ai-btn'), msg = document.getElementById('mc-ai-msg');
   if (btn.disabled) return;
@@ -151,7 +177,11 @@ async function mcGenerate() {
   fd.append('instruction', instr); fd.append('pasted', pasted);
   fd.append('reply', '{{ reply.id if reply else (fwd.id if fwd else '') }}'); fd.append('lead', '{{ lead.id if lead else '' }}');
   fd.append('to', document.querySelector('input[name=to]').value);
+{% if tr %}
   fd.append('draft_pl', document.getElementById('mc-body').value); fd.append('draft_out', document.getElementById('mc-body-out').value);
+{% else %}
+  fd.append('draft', document.getElementById('mc-body').value);
+{% endif %}
   if (document.getElementById('mc-of-id').value) fd.append('offer', MC_OFFER_PRICE || '');
   try {
     const start = await (await fetch('{{ url_for('crm_mail_ai_draft') }}', {method: 'POST', body: fd, headers: {'X-Requested-With': 'fetch'}})).json();
@@ -161,6 +191,7 @@ async function mcGenerate() {
       const job = await (await fetch(start.poll, {headers: {'X-Requested-With': 'fetch'}})).json();
       if (job.status === 'pending') continue;
       if (job.status === 'error' || !job.draft) throw new Error(job.error || 'Claude nie napisał maila');
+{% if tr %}
       const d = job.draft;
       clearTimeout(mcTimer); mcSeq++;  // zatrzymaj automatyczne tłumaczenie, które mogło jeszcze iść
       {% if not (reply or fwd) %}document.getElementById('mc-subj').value = d.subject_pl || document.getElementById('mc-subj').value;
@@ -170,6 +201,11 @@ async function mcGenerate() {
       mcTouched = false;
       document.getElementById('mc-msg').textContent = '';
       msg.textContent = '✅ Gotowe — sprawdź obie wersje, popraw i wyślij';
+{% else %}
+      {% if not (reply or fwd) %}if (job.draft.subject) document.getElementById('mc-subj').value = job.draft.subject;{% endif %}
+      document.getElementById('mc-body').value = job.draft.body || '';
+      msg.textContent = '✅ Gotowe — sprawdź, popraw i wyślij';
+{% endif %}
       return;
     }
     throw new Error('Claude nie zdążył w 3 minuty — spróbuj jeszcze raz.');
@@ -179,8 +215,8 @@ async function mcGenerate() {
     btn.disabled = false;
   }
 }
-{% if ai_auto and ai_instruction %}window.addEventListener('load', () => mcGenerate());{% endif %}
 document.getElementById('mc-ai-instr').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); mcGenerate(); } });
+{% if ai_auto and ai_instruction %}window.addEventListener('load', () => mcGenerate());{% endif %}
 let MC_OFFER_PRICE = '';
 async function mcOffer() {
   const btn = document.getElementById('mc-of-btn'), out = document.getElementById('mc-of-out');
@@ -216,6 +252,7 @@ async function mcOffer() {
     btn.disabled = false;
   }
 }
+{% if tr %}
 function mcBack() {
   const fd = new FormData();
   fd.append('subject', document.getElementById('mc-subj-out').value);
@@ -226,10 +263,15 @@ function mcBack() {
     .then(r => r.json()).then(d => { out.textContent = d.error ? '⚠️ ' + d.error : ('🇵🇱 ' + (d.body || '')); out.style.whiteSpace = 'pre-wrap'; })
     .catch(() => { out.textContent = '⚠️ Błąd połączenia'; });
 }
+{% endif %}
 function mcSend(ev) {
   ev.preventDefault();
   const btn = document.getElementById('mc-send'), msg = document.getElementById('mc-msg');
+{% if tr %}
   if (!document.getElementById('mc-body-out').value.trim()) { msg.textContent = '⚠️ Brak treści w języku klienta — kliknij „Przetłumacz”.'; return false; }
+{% else %}
+  if (!document.getElementById('mc-body').value.trim()) { msg.textContent = '⚠️ Brak treści.'; return false; }
+{% endif %}
   if (!confirm('Wysłać mail do: ' + document.querySelector('input[name=to]').value + (document.getElementById('mc-of-id').value ? ' (z ofertą PDF)' : '') + '?')) return false;
   btn.disabled = true; msg.textContent = 'Wysyłam…';
   fetch('{{ url_for('crm_mail_compose') }}', {method: 'POST', body: new FormData(document.getElementById('mc-form')), headers: {'X-Requested-With': 'fetch'}})
@@ -240,4 +282,5 @@ function mcSend(ev) {
   return false;
 }
 </script>
+{% endif %}
 {% endblock %}

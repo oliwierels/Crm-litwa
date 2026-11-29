@@ -12,10 +12,32 @@
 
 {% block content %}
 <div style="font-size:12px;color:var(--muted);margin-bottom:14px">
+  {% if has_route('crm_clickup_bulk_accept') %}{# CRM PL: nowe zgłoszenia wchodzą same #}
+  Nowe zgłoszenia z ClickUp (do 7 dni) trafiają od razu do CRM — bez akceptacji. Tutaj zostają tylko starsze taski
+  z listy ClickUp (np. kiedyś usunięte z CRM) — dodaj je ręcznie, jeśli są aktualne.
+  {% else %}
   Leady zaimportowane automatycznie z ClickUp, od najnowszych — dopóki ktoś ich nie
   zaakceptuje, nie pojawiają się w kanbanie, liście, statystykach ani kalendarzu.
+  {% endif %}
   {% if search %}Pokazano {{ pending_leads|length }} z {{ total_pending }} wyników dla „{{ search }}”.{% endif %}
 </div>
+
+{% if bulk %}
+<div class="panel" style="padding:10px 14px;margin-bottom:14px;font-size:12.5px;border-color:var(--green)">
+  ✅ Import z ClickUp ({{ bulk.at.replace('T', ' ') }} UTC, ostatnie {{ bulk.days }} dni): dodano do CRM <b>{{ bulk.accepted }}</b>
+  {% if bulk.merged %}· <b>{{ bulk.merged }}</b> już było w CRM (ten sam telefon/e-mail) — połączone, bez duplikatów
+  <details style="margin-top:4px"><summary style="cursor:pointer;color:var(--accent)">Pokaż połączone</summary>
+    <div style="color:var(--muted);margin-top:4px">{% for m in bulk.merged_list %}<div>{{ m }}</div>{% endfor %}</div></details>{% endif %}
+  · nowe trafiły do <a href="{{ url_for('crm_clickup_uncontacted') }}" style="color:var(--accent)">📞 Do obdzwonienia</a>
+</div>
+{% endif %}
+{% if recent_pending %}
+<form method="post" action="{{ url_for('crm_clickup_bulk_accept') }}" style="margin-bottom:14px"
+      onsubmit="return confirm('Dodać do CRM wszystkie {{ recent_pending }} leady z ClickUp z ostatnich 30 dni? Te, które już są w CRM (ten sam telefon/e-mail), zostaną połączone bez duplikatów.')">
+  <input type="hidden" name="days" value="30">
+  <button class="btn btn-primary btn-sm">✓ Dodaj do CRM wszystkie z ostatnich 30 dni ({{ recent_pending }})</button>
+</form>
+{% endif %}
 
 {% if pending_leads %}
 <div class="panel">
@@ -50,7 +72,7 @@
           {% if not lead.contact_name and not lead.contact_phone and not lead.contact_email %}—{% endif %}
         </td>
         <td style="color:var(--muted);font-size:12px">{{ lead.robot_model or '—' }}</td>
-        <td style="color:var(--green);font-weight:600;font-size:12px">{{ (lead.value_pln|pln)+' '+(lead.currency or 'EUR') if lead.value_pln else '—' }}</td>
+        <td style="color:var(--green);font-weight:600;font-size:12px">{{ (lead.value_pln|pln)+' '+(lead.currency or mkt.currency) if lead.value_pln else '—' }}</td>
         <td style="color:var(--muted);font-size:12px">{{ lead.location or '—' }}</td>
         <td style="color:var(--muted);font-size:12px;max-width:220px;white-space:pre-wrap">{{ (lead.notes or '—')[:160] }}</td>
         <td style="font-size:12px">
@@ -68,7 +90,7 @@
               data-contact-email2="{{ lead.contact_email2 or '' }}"
               data-robot-model="{{ lead.robot_model or '' }}"
               data-value-pln="{{ lead.value_pln or '' }}"
-              data-currency="{{ lead.currency or 'EUR' }}"
+              data-currency="{{ lead.currency or mkt.currency }}"
               data-location="{{ lead.location or '' }}"
               data-assigned-to="{{ lead.assigned_to or 1 }}"
               data-event-date="{{ lead.event_date.strftime('%Y-%m-%d') if lead.event_date else '' }}"
@@ -176,7 +198,7 @@ function openAccept(btn) {
   document.getElementById('a-contact_email2').value = d.contactEmail2 || '';
   document.getElementById('a-robot_model').value = d.robotModel || '';
   document.getElementById('a-value_pln').value = d.valuePln || '';
-  document.getElementById('a-currency').value = d.currency || 'EUR';
+  document.getElementById('a-currency').value = d.currency || '{{ mkt.currency }}';
   document.getElementById('a-location').value = d.location || '';
   document.getElementById('a-assigned_to').value = d.assignedTo || '1';
   const initialDays = [];

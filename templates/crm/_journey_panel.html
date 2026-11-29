@@ -11,6 +11,8 @@
   <div class="panel-body">
     <div style="font-weight:600;font-size:13px">{{ journey_columns[jv.col] }}</div>
     <div class="jr-sub">{{ jr.when(jv) }}</div>
+    {% set party = contract_party(j) %}
+    {% if party is not none %}<div class="jr-sub">Umowa z firmą: <b>{{ journey_contractors[party].label }}</b></div>{% endif %}
     {{ jr.state_box(jv, back_here, jfiles) }}
     {{ jr.suggestions(pending_mails, back_here) }}
     {% if not jv.st.needs_review %}{{ jr.action_buttons(jv) }}{% endif %}
@@ -34,6 +36,55 @@
       <input type="checkbox" {{ 'checked' if jv.after.get(key) }} onchange="journeyCheck({{ lead.id }}, 'po', '{{ key }}', this.checked)"> {{ label }}
     </label>
     {% endfor %}
+    {% endif %}
+
+    {% set rp = robot_panel(lead) if robot_panel is defined and not archived else none %}{# osobowość robota: tylko CRM z ElevenLabs (PL) #}
+    {% if rp %}
+    <div class="jr-sec" id="robot">🤖 Osobowość robota (ElevenLabs)</div>
+    <div style="font-size:12px;line-height:1.5">
+      {% if rp.agents %}
+        {% for a in rp.agents %}
+        <div>{{ a.day.strftime('%d.%m') }} · agent <b>{{ a.name }}</b> —
+          {% if a.error %}<span class="jr-bad">⛔ {{ a.error }}</span>
+          {% elif a.loaded %}<span class="jr-ok">wgrana{{ ' ' ~ a.at[:16].replace('T', ' ') ~ ' UTC' if a.at }}</span>
+          {% elif a.is_next %}<span style="color:var(--yellow)">wgra się sama, gdy osobowość będzie gotowa</span>
+          {% else %}<span class="jr-sub">teraz ma bliższe wydarzenie ({{ a.next_day.strftime('%d.%m') if a.next_day }} {{ a.next_company }}) — ta osobowość wgra się po nim</span>{% endif %}
+          {% for w in a.lang %}<div style="color:var(--yellow)">⚠️ {{ w }}</div>{% endfor %}
+        </div>
+        {% endfor %}
+      {% else %}<div style="color:var(--yellow)">⚠️ Przypisz operatora w logistyce — od niego zależy, który agent (Lex AI / Benio / Jerzy) dostanie tę osobowość.</div>{% endif %}
+      {% if not rp.key %}<div class="jr-sub">Brak ELEVENLABS_API_KEY w Railway — osobowość się tworzy, ale do agenta nie trafi.</div>{% endif %}
+      {% if rp.p.prompt %}
+        {% if rp.prelim %}<div style="color:var(--yellow)">⚠️ Wstępna osobowość — bez bazy wiedzy (z umowy, maili i notatek). Pełna utworzy się i wgra sama, gdy klient przyśle bazę.</div>{% endif %}
+        <div class="jr-sub">{{ 'Poprawiona ręcznie' if rp.p.edited else 'Utworzona przez Claude’a' }}{{ ' ' ~ rp.p.at[:10] if rp.p.at }}{% if rp.p.language %} · język: {{ rp.p.language }}{% endif %}</div>
+        {% if rp.p.stale %}<div style="color:var(--yellow)">⚠️ Zmieniła się baza wiedzy albo zasady tworzenia osobowości (playbook), a ta była poprawiana ręcznie albo wydarzenie już trwa — utwórz ją ponownie albo zostaw.</div>
+        {% elif rp.old_rules %}<div style="color:var(--yellow)">⚠️ Utworzona według starszych zasad — nowa wg <a href="{{ rp.playbook_url }}" target="_blank">playbooka</a> utworzy się sama przed wydarzeniem (albo kliknij „Utwórz ponownie”).</div>{% endif %}
+        {% if rp.p.gaps %}<div style="color:var(--yellow)">Dopytaj klienta (brakuje w bazie wiedzy): {{ rp.p.gaps|join('; ') }}</div>{% endif %}
+        {% if rp.checks %}<div style="color:var(--yellow)">Checklista <a href="{{ rp.playbook_url }}" target="_blank">playbooka</a>:
+          <ul style="margin:2px 0 0 16px;padding:0">{% for c in rp.checks %}<li>{{ c }}</li>{% endfor %}</ul></div>
+        {% else %}<div class="jr-ok">✅ Checklista <a href="{{ rp.playbook_url }}" target="_blank">playbooka</a> bez uwag</div>{% endif %}
+        {% if rp.p.extra_languages %}<div class="jr-sub">Agent musi umieć przejść na: {{ rp.p.extra_languages|join(', ') }} (dodatkowe języki + Language detection w ElevenLabs)</div>{% endif %}
+      {% elif rp.has_kb %}<div class="jr-sub">Baza wiedzy jest — osobowość utworzy się sama w ciągu kilku minut (albo kliknij „Utwórz”).</div>
+      {% else %}<div class="jr-sub">Czeka na bazę wiedzy od klienta (albo wklej jej treść poniżej). CRM codziennie sam szuka jej w skrzynkach,
+        a jeśli nie przyjdzie, {{ rp.no_kb_days }} dni przed wydarzeniem utworzy się wstępna osobowość z umowy, maili i notatek
+        (opiekun dostanie zadanie, żeby zadzwonić po bazę). Możesz też kliknąć „Utwórz” od razu.</div>{% endif %}
+      {% if rp.p.error and not rp.p.prompt %}<div class="jr-bad">⛔ {{ rp.p.error }}</div>{% endif %}
+    </div>
+    <form method="post" action="{{ url_for('crm_robot_persona', lead_id=lead.id) }}" class="gap10" style="margin-top:6px">
+      <details {{ 'open' if rp.p.prompt }}><summary style="cursor:pointer;font-size:12px">Osobowość (prompt agenta)</summary>
+        <textarea name="prompt" rows="10" style="font-size:12px;line-height:1.45;margin-top:4px">{{ rp.p.prompt or '' }}</textarea>
+        <label style="font-size:11px">Pierwsza wiadomość</label><input type="text" name="first_message" value="{{ rp.p.first_message or '' }}">
+      </details>
+      <details><summary style="cursor:pointer;font-size:12px">Baza wiedzy wklejona ręcznie (np. z maila)</summary>
+        <textarea name="kb_text" rows="6" style="font-size:12px;margin-top:4px">{{ rp.p.kb_text or '' }}</textarea></details>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" name="action" value="save">Zapisz</button>
+        <button class="btn btn-secondary btn-sm" name="action" value="generate" {{ 'disabled' if not rp.ai }}
+                {% if rp.p.edited %}onclick="return confirm('Nadpisać poprawioną ręcznie osobowość nową od Claude’a?')"{% endif %}>{{ 'Utwórz ponownie' if rp.p.prompt else 'Utwórz' }} (Claude)</button>
+        {% if rp.key and rp.p.prompt %}<button class="btn btn-secondary btn-sm" name="action" value="sync" title="Wgrywa osobowości najbliższych wydarzeń do agentów (to samo robi automat co kilka minut)">Wgraj do agentów teraz</button>{% endif %}
+        <a href="{{ url_for('crm_robot_agents') }}" class="btn btn-ghost btn-sm">Agenci →</a>
+      </div>
+    </form>
     {% endif %}
 
     <div class="jr-sec">Dokumenty ({{ lead.journey_documents|length }})</div>

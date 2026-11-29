@@ -22,6 +22,11 @@
 .jr-boxbtn { margin-top: 6px; font-size: 11.5px; padding: 4px 10px; }
 .jr-doclink { font-size: 12px; text-decoration: underline; }
 .jr-warn { border: 1px solid var(--yellow); color: var(--yellow); border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+.jr-switch { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 4px; }
+.jr-switch button { flex: 1; padding: 8px 10px; background: transparent; border: 0; cursor: pointer; font-size: 12.5px; color: var(--text); line-height: 1.35; }
+.jr-switch button + button { border-left: 1px solid var(--border); }
+.jr-switch button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.jr-switch small { display: block; font-weight: 400; opacity: .8; font-size: 11px; }
 .jr-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 8px; }
 .jr-sec { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; font-weight: 600; }
 .jr-new { color: var(--accent); font-size: 10.5px; font-weight: 700; margin-left: 4px; white-space: nowrap; display: inline-block; }
@@ -171,6 +176,11 @@
           <div class="flex1"><label>Do</label><input type="email" multiple id="jr-to"></div>
           <div class="flex1"><label>Od</label><input type="text" id="jr-from" disabled></div>
         </div>
+        <div id="jr-party" style="display:none">
+          <label>Firma w umowie — z kim klient podpisuje umowę (Wykonawca)</label>
+          <div class="jr-switch" id="jr-party-switch"></div>
+          <input type="hidden" id="jr-party-val" data-field="wykonawca">
+        </div>
         <details id="jr-fields-box" style="display:none" open>
           <summary style="cursor:pointer;font-size:12px;font-weight:600">Dane w umowie — popraw, jeśli trzeba (puste = klient uzupełni)</summary>
           <div id="jr-fields" class="jr-fields"></div>
@@ -203,6 +213,8 @@ async function openJourneyMail(leadId, kind) {
   ['jr-to', 'jr-from', 'jr-subject', 'jr-body'].forEach(id => { document.getElementById(id).value = ''; });
   document.getElementById('jr-fields').innerHTML = '';
   document.getElementById('jr-fields-box').style.display = 'none';
+  document.getElementById('jr-party').style.display = 'none';
+  document.getElementById('jr-party-switch').innerHTML = '';
   document.getElementById('jr-atts').textContent = '';
   document.getElementById('jr-warn').style.display = 'none';
   document.getElementById('jr-send').disabled = true;
@@ -225,6 +237,7 @@ async function openJourneyMail(leadId, kind) {
     }
     if (d.fields) {
       const box = document.getElementById('jr-fields');
+      if (d.parties && d.parties.length) jrPartySwitch(d.parties, d.fields.wykonawca || '');
       d.field_labels.forEach(([key, label]) => {
         const wrap = document.createElement('div');
         const lab = document.createElement('label');
@@ -241,14 +254,37 @@ async function openJourneyMail(leadId, kind) {
     jrMsg('Sprawdź mail — wyjdzie dopiero po kliknięciu „Wyślij teraz”. Kopia trafi do komentarzy leada.');
   } catch (e) { jrMsg('⚠️ Nie udało się przygotować maila — spróbuj jeszcze raz.', true); }
 }
+// przełącznik firmy w umowie: 33Bots Bartosz Wysocki / Robonova Oliwier Latek
+function jrPartySwitch(parties, current) {
+  const sw = document.getElementById('jr-party-switch');
+  const val = document.getElementById('jr-party-val');
+  sw.innerHTML = '';
+  parties.forEach(p => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.code = p.code;
+    b.textContent = p.label;
+    const nip = document.createElement('small');
+    nip.textContent = 'NIP ' + p.nip;
+    b.appendChild(nip);
+    b.onclick = () => {
+      val.value = p.code;
+      sw.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.code === p.code));
+    };
+    sw.appendChild(b);
+  });
+  val.value = current;
+  sw.querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.code === current));
+  document.getElementById('jr-party').style.display = '';
+}
 function jrFields(fd, prefix) {
-  document.querySelectorAll('#jr-fields input[data-field]').forEach(i => fd.append(prefix + i.dataset.field, i.value));
+  document.querySelectorAll('#jrModal [data-field]').forEach(i => fd.append(prefix + i.dataset.field, i.value));
 }
 function previewContract() {
   const f = document.getElementById('jr-preview-form');
   f.action = `/crm/journey/${JR.lead}/umowa.docx`;
   f.innerHTML = '';
-  document.querySelectorAll('#jr-fields input[data-field]').forEach(i => {
+  document.querySelectorAll('#jrModal [data-field]').forEach(i => {
     const h = document.createElement('input'); h.type = 'hidden'; h.name = i.dataset.field; h.value = i.value; f.appendChild(h);
   });
   f.submit();
@@ -314,6 +350,9 @@ async function journeySearch(leadId, btn) {
       <form id="inv-form" class="gap10" onsubmit="event.preventDefault(); issueInvoice();">
         <div id="inv-warn" class="jr-warn" style="display:none"></div>
         <div id="inv-hint" style="display:none;font-size:12px;color:var(--muted)"></div>
+        <div id="inv-issuer-row" style="display:none"><label>Wystawca faktury (konto inFakt)</label>
+          <select name="issuer" id="inv-issuer" onchange="invIssuerChanged()"></select>
+          <div id="inv-issuer-warn" style="display:none;font-size:11.5px;color:var(--yellow);margin-top:3px"></div></div>
         <div class="jr-sec" style="margin-top:0">Nabywca</div>
         <div class="jr-fields" style="margin-top:0">
           <div><label>NIP</label><div style="display:flex;gap:4px"><input type="text" name="nip" id="inv-nip"><button type="button" class="btn btn-ghost btn-sm" onclick="invoiceNip()" title="Nazwa i adres z Białej listy VAT">Szukaj</button></div></div>
@@ -350,7 +389,15 @@ async function journeySearch(leadId, btn) {
   </div>
 </div>
 <script>
-let INV_LEAD = null;
+let INV_LEAD = null, INV_ISSUERS = [];
+function invIssuerChanged() {
+  const f = document.getElementById('inv-form'), code = document.getElementById('inv-issuer').value;
+  const i = INV_ISSUERS.find(x => x.code === code), warn = document.getElementById('inv-issuer-warn');
+  if (!i) return;
+  if ((f.elements.country.value || 'PL').toUpperCase() === 'PL') f.elements.vat.value = i.vat;
+  warn.textContent = i.vat_set ? '' : '⚠️ Ten wystawca nie ma ustawionej domyślnej stawki VAT (Customer Journey → Ustawienia) — sprawdź stawkę poniżej.';
+  warn.style.display = i.vat_set ? 'none' : '';
+}
 function invMsg(text, bad) { const el = document.getElementById('inv-msg'); el.textContent = text; el.style.color = bad ? 'var(--red)' : 'var(--muted)'; }
 function closeInvoice() { document.getElementById('invModal').classList.remove('open'); }
 async function openInvoice(leadId) {
@@ -367,6 +414,11 @@ async function openInvoice(leadId) {
     const sel = document.getElementById('inv-vat');
     sel.innerHTML = '';
     d.tax_symbols.forEach(t => { const o = document.createElement('option'); o.value = t; o.textContent = /\d/.test(t) ? t + '%' : t; sel.appendChild(o); });
+    INV_ISSUERS = d.issuers || [];
+    const iss = document.getElementById('inv-issuer');
+    iss.innerHTML = '';
+    INV_ISSUERS.forEach(i => { const o = document.createElement('option'); o.value = i.code; o.textContent = i.label; iss.appendChild(o); });
+    document.getElementById('inv-issuer-row').style.display = INV_ISSUERS.length > 1 ? '' : 'none';
     Object.entries(d.fields).forEach(([k, v]) => {
       const el = f.elements[k];
       if (!el) return;
@@ -375,6 +427,7 @@ async function openInvoice(leadId) {
     f.elements.subject.value = d.subject;
     f.elements.body.value = d.body;
     recipientPicker(document.getElementById('inv-email'), d.recipients);
+    if (INV_ISSUERS.length > 1) { const v = f.elements.vat.value; invIssuerChanged(); f.elements.vat.value = v; }
     document.getElementById('inv-from').textContent = d.from;
     document.getElementById('inv-mail').style.display = f.elements.send.checked ? '' : 'none';
     if (d.warnings.length) { const w = document.getElementById('inv-warn'); w.textContent = '⚠️ ' + d.warnings.join(' '); w.style.display = ''; }

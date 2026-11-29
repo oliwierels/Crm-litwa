@@ -43,7 +43,7 @@
         · cena <b>{{ offer.price }} netto</b><br>
         {% if offer.lead %}Po wysyłce w leadzie <b>{{ offer.lead.company }}</b>:
           {% if offer.lead.stage == 'Nowy' %}etap → Oferta, {% endif %}
-          {% if offer_val[0] is not none %}wartość {{ '{:,.0f}'.format(offer_val[0]).replace(',', ' ') }} {{ offer_val[1] or offer.lead.currency or 'EUR' }}, {% endif %}
+          {% if offer_val[0] is not none %}wartość {{ '{:,.0f}'.format(offer_val[0]).replace(',', ' ') }} {{ offer_val[1] or offer.lead.currency or mkt.currency }}, {% endif %}
           {% if opts.get('followup_days', 3) %}follow-up za {{ opts.get('followup_days', 3) }} dni{% else %}bez follow-upu{% endif %}
         {% else %}Oferta nie jest przypięta do leada.{% endif %}
       </div>

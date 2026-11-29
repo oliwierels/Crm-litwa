@@ -1,0 +1,65 @@
+{% extends "crm/base.html" %}
+{% block title %}Agenci robota – RoboRent CRM{% endblock %}
+{% block page_title %}🤖 Agenci robota (ElevenLabs){% endblock %}
+{% block topbar_actions %}
+<a href="{{ url_for('crm_journey_settings') }}" class="btn btn-secondary btn-sm">← Ustawienia Customer Journey</a>
+{% endblock %}
+
+{% block content %}
+<div style="display:grid;gap:14px;max-width:900px">
+  {% if msg %}<div class="panel" style="border-color:#22c55e66"><div class="panel-body" style="color:var(--green)">✅ {{ msg }}</div></div>{% endif %}
+  <div class="panel"><div class="panel-body" style="font-size:12.5px;line-height:1.6">
+    Klient przysyła bazę wiedzy → CRM sam tworzy <b>osobowość robota</b> (Claude) przy leadzie w Customer Journey →
+    agent ElevenLabs <b>operatora przypisanego w logistyce</b> dostaje osobowość swojego <b>najbliższego wydarzenia</b>
+    (dzisiejsze trwa do północy). Przed zmianą CRM zapisuje kopię poprzedniego promptu agenta, a po zmianie sprawdza, czy agent naprawdę ma nowy.
+    Do klienta nic nie wychodzi.
+    <div style="margin-top:6px">
+      Klucz API: {% if key %}<span style="color:var(--green)">✅ ELEVENLABS_API_KEY ustawiony</span>{% else %}<span style="color:var(--yellow)">⚠️ brak ELEVENLABS_API_KEY w Railway — osobowości się tworzą, ale agenci się nie zmieniają</span>{% endif %}
+      · Automat wgrywania: {{ 'włączony' if auto else 'wyłączony (ROBOT_AGENT_AUTO=0)' }}
+      {% if key %} · <a href="{{ url_for('crm_robot_agents', test=1) }}">Sprawdź połączenie i agentów</a>{% endif %}
+    </div>
+    {% if tested %}<div style="margin-top:6px">{% if err %}<span style="color:var(--red)">⛔ {{ err }}</span>{% else %}
+      Agenci na koncie ElevenLabs ({{ found|length }}): {{ found|map(attribute='name')|join(', ') or '—' }}{% endif %}</div>{% endif %}
+  </div></div>
+
+  <form method="post" class="panel">
+    <div class="panel-header">Operator → agent i stan</div>
+    <div class="panel-body gap10">
+      <table>
+        <tr><th>Operator (konto w CRM)</th><th>Agent ElevenLabs (nazwa)</th><th>Najbliższe wydarzenie</th><th>Teraz w agencie</th></tr>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.user.name }}</td>
+          <td><input type="text" name="agent_{{ r.user.id }}" value="{{ r.agent }}" style="width:150px">
+            {% if r.agent %}<div style="font-size:11px;color:var(--muted)">{{ 'ID z Railway: ' ~ r.id_env if r.has_id else 'po nazwie (bez ' ~ r.id_env ~ ')' }}</div>{% endif %}
+            {% if r.check %}<div style="font-size:11.5px">{{ r.check }}</div>{% endif %}</td>
+          <td style="font-size:12px">{% if r.plan %}{{ r.plan.day.strftime('%d.%m') }} ·
+              {% if r.plan.conflict %}<span style="color:var(--red)">dwa wydarzenia tego dnia</span>
+              {% else %}<a href="{{ url_for('crm_lead_detail', lead_id=r.plan.lead_id) }}#robot">{{ r.plan.lead.company }}</a>
+                {% if not r.plan.persona.prompt %}<span style="color:var(--yellow)"> — brak osobowości</span>{% endif %}{% endif %}
+            {% else %}<span style="color:var(--muted)">brak w logistyce</span>{% endif %}</td>
+          <td style="font-size:12px">{% if r.state.error %}<span style="color:var(--red)">⛔ {{ r.state.error }}</span>
+            {% elif r.state.lead_id %}{{ r.state.company }} ({{ r.state.day }}) · wgrane {{ r.state.at[:16].replace('T', ' ') }} UTC
+            {% else %}<span style="color:var(--muted)">jeszcze nic</span>{% endif %}
+            {% if r.state.warning %}<div style="color:var(--yellow)">⚠️ {{ r.state.warning }}</div>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      <div class="jr-sec" style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600">Jak Claude tworzy osobowość</div>
+      <div style="font-size:12.5px;line-height:1.6">
+        Zawsze według <a href="{{ playbook_url }}" target="_blank"><b>playbooka 33Bots „Jak tworzyć dobrą osobowość robota”</b></a>
+        (wersja {{ playbook_version }}): szkielet promptu z regułami ⛔ na górze, „czego nie wiesz”, tryb operatora („JESTEM OPERATOREM”,
+        CISZA, ŁAGODNIEJ, OSTRZEJ…), języki, zasady TTS, dzieci i 10–20 przykładowych dialogów. Braki z listy „co zebrać od klienta”
+        trafiają do „Dopytaj klienta”, a każdą osobowość CRM sprawdza checklistą playbooka (w leadzie).
+        Zmiana zasad = osobowości przyszłych wydarzeń tworzą się od nowa (poza poprawionymi ręcznie i trwającymi — te tylko dostają ostrzeżenie).
+      </div>
+      <details><summary style="cursor:pointer;font-size:12px">Pełna instrukcja wysyłana do Claude'a</summary>
+        <pre style="white-space:pre-wrap;font-size:11.5px;line-height:1.45;max-height:420px;overflow:auto">{{ playbook }}</pre></details>
+      <div class="jr-sec" style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600">Dodatkowe wskazówki zespołu (opcjonalnie)</div>
+      <textarea name="instruction" rows="5" style="line-height:1.5" placeholder="np. „Robot zawsze wspomina, że można go wynająć przez 33bots.pl” — mają pierwszeństwo przed playbookiem">{{ instruction }}</textarea>
+      <div style="font-size:11.5px;color:var(--muted)">CRM dokleja je po playbooku, przed danymi wydarzenia i bazą wiedzy od klienta.</div>
+      <button class="btn btn-primary">Zapisz</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -47,7 +47,11 @@
         <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--accent);vertical-align:-1px"></span> Nowe leady</span>
         <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--green);vertical-align:-1px"></span> Wygrane</span>
         <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--red);vertical-align:-1px"></span> Stracone</span>
+        {% if mkt_code == 'pl' %}{# CRM PL dolicza wygrane z CRM LT i CRM DE #}
+        <span style="margin-left:auto" title="Lead liczy się raz — w miesiącu, w którym trafił na swój obecny etap. Wygrany, a potem oznaczony jako Stracony = tylko stracony. Cofnięty z Wygranego do Oferty = nie liczy się. Zrealizowany liczy się jako wygrany — w miesiącu wygranej. Wygrane obejmują też wygrane z CRM LT i CRM DE (🇱🇹/🇩🇪, w EUR) — nowe i stracone tylko z polskiego CRM.">ⓘ wg obecnego etapu leada · wygrane z PL + 🇱🇹/🇩🇪</span>
+        {% else %}
         <span style="margin-left:auto" title="Lead liczy się raz — w miesiącu, w którym trafił na swój obecny etap. Wygrany, a potem oznaczony jako Stracony = tylko stracony. Cofnięty z Wygranego do Oferty = nie liczy się. Zrealizowany liczy się jako wygrany — w miesiącu wygranej.">ⓘ wg obecnego etapu leada</span>
+        {% endif %}
       </div>
       <table>
         <thead>
@@ -79,7 +83,7 @@
           <tr id="cm{{ loop.index }}" style="display:none">
             <td colspan="4" style="background:var(--panel2);font-size:12px;padding:10px 14px;line-height:2">
               {% if r.won_leads %}<div><span style="color:var(--green);font-weight:700">✅ Wygrane:</span>
-                {% for l in r.won_leads %}{% if l.stage == 'Zrealizowany' %}<span title="Zrealizowany">🏁</span>{% endif %}<a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}" style="color:var(--green);text-decoration:underline">{{ l.company }}</a>{% if l.value_pln %} ({{ l.value_pln|pln }} {{ l.currency or 'EUR' }}){% endif %}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
+                {% for l in r.won_leads %}{% if l.stage == 'Zrealizowany' %}<span title="Zrealizowany">🏁</span>{% endif %}<a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}" style="color:var(--green);text-decoration:underline">{{ l.company }}</a>{% if l.value_pln %} ({{ l.value_pln|pln }} {{ l.currency or mkt.currency }}){% endif %}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
               {% if r.lost_leads %}<div><span style="color:var(--red);font-weight:700">✖ Stracone:</span>
                 {% for l in r.lost_leads %}<a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}" style="color:var(--red);text-decoration:underline">{{ l.company }}</a>{% if l.lost_reason %} <span style="color:var(--muted)">({{ lost_reasons.get(l.lost_reason, l.lost_reason) }}{% if l.lost_comment %}: {{ l.lost_comment[:60] }}{% endif %})</span>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</div>{% endif %}
               {% if r.new_leads %}<div><span style="color:var(--accent);font-weight:700">＋ Nowe:</span>
@@ -138,7 +142,7 @@
                 <span title="{{ l.stage }}">{{ '🏁' if l.stage == 'Zrealizowany' else '⏳' }}</span>
                 <a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}" style="font-weight:600;text-decoration:underline">{{ l.company }}</a>
                 — {{ l.event_date.strftime('%d.%m') }}{% if l.event_end_date and l.event_end_date != l.event_date %}–{{ l.event_end_date.strftime('%d.%m') }}{% endif %}{% if l.rental_days and l.rental_days > 1 %} ({{ l.rental_days }} dni){% endif %}{% if l.location %} · 📍 {{ l.location }}{% endif %}
-                {% if l.value_pln %} · <span style="color:{{ '#14b8a6' if l.stage == 'Zrealizowany' else 'var(--purple)' }};font-weight:600">{{ l.value_pln|pln }} {{ l.currency or 'EUR' }}</span>{% endif %}
+                {% if l.value_pln %} · <span style="color:{{ '#14b8a6' if l.stage == 'Zrealizowany' else 'var(--purple)' }};font-weight:600">{{ l.value_pln|pln }} {{ l.currency or mkt.currency }}</span>{% endif %}
               </div>
               {% endfor %}
             </td>
@@ -157,7 +161,7 @@
         <div>
           <span title="{{ l.stage }}">{{ '🏁' if l.stage == 'Zrealizowany' else '⏳' }}</span>
           <a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}" style="font-weight:600;text-decoration:underline">{{ l.company }}</a>
-          {% if l.value_pln %} · {{ l.value_pln|pln }} {{ l.currency or 'EUR' }}{% endif %}
+          {% if l.value_pln %} · {{ l.value_pln|pln }} {{ l.currency or mkt.currency }}{% endif %}
           {% if l.event_date %} · <span style="color:var(--red)">błędna data wynajmu</span>{% endif %}
         </div>
         {% endfor %}
