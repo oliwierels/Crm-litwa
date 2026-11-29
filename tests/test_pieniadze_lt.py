@@ -96,6 +96,9 @@ def test_offer_pdf_in_client_language(lang, net, site, headline):
 
 def test_offer_defaults_and_filename():
     assert offers.normalize(dict(OFFER, language=None))["language"] == "lt", "bez języka — język rynku"
+    pl = offers.normalize(dict(OFFER, language="pl"))
+    assert pl["language"] == "pl" and offers.net_label("pl") == "netto", "polska oferta z CRM LT/DE — bez polskiego VAT"
+    assert offers.net_label("en") == "net, excl. VAT"
     assert offers.offer_filename("Müller Straße GmbH") == "Oferta_33bots_Muller_Strasse_GmbH.pdf"
     assert offers.offer_filename("Łódź") == "Oferta_33bots_Lodz.pdf"
     with pytest.raises(offers.OfferError):

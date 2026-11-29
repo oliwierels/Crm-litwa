@@ -1,4 +1,4 @@
-"""Oferty handlowe 33bots: 2-stronicowy PDF w firmowym layoucie (ciemny, Poppins).
+"""Oferty handlowe 33bots: 2-stronicowy PDF w firmowym layoucie (ciemny, Poppins). Ten sam plik w CRM PL i LT/DE.
 
 render_offer_pdf(data, contact) -> bytes
 
@@ -15,11 +15,17 @@ data (dict) — to, co przychodzi z narzędzia send_offer:
   included       zdanie "W cenie: ..."
   note           tekst w ramce kontaktu (opcjonalnie)
   section_title  nagłówek strony 2 (opcjonalnie)
-  language       język rynku leada: "lt" (Litwa) albo "de" (Niemcy); "pl"/"en" tylko dla zgodności
+  language       język oferty: języki rynków tego serwisu (CRM PL: "pl", CRM LT/DE: "lt", "de") albo "en";
+                 w CRM LT/DE także "pl" (zgodność); bez języka albo nieznany — język rynku domyślnego serwisu
 contact: (imię i nazwisko, e-mail, telefon)
+
+Cena po polsku i angielsku ma dopisek „+ VAT 23%”, gdy rynek domyślny serwisu wystawia z polskim VAT (CRM PL);
+na Litwie i w Niemczech (odwrotne obciążenie) — sama kwota netto.
 """
 import io
 import os
+
+import market as _market
 
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
@@ -90,7 +96,25 @@ LABELS = {
            "contact": "KONTAKT", "net": "netto, zzgl. USt.", "section": "Der Roboter auf Ihrer Veranstaltung"},
 }
 HEADLINE = {"en": "Humanoid robot", "lt": "Humanoidinis robotas", "de": "Humanoider Roboter", "pl": "Robot humanoidalny"}
-SITE = {"lt": "33bots.lt", "de": "33bots.de", "pl": "33bots.pl", "en": "33bots.lt"}
+SITE = {"lt": "33bots.lt", "de": "33bots.de", "pl": "33bots.pl"}  # po angielsku — domena rynku domyślnego serwisu
+_HOME = _market.get(_market.DEFAULT)
+NET_WITH_VAT = {"pl": "netto  ·  + VAT {vat}%", "en": "net  ·  + VAT {vat}%"}
+
+
+def offer_languages():
+    """Języki ofert tego serwisu: języki jego rynków + angielski (w CRM LT/DE także polski — zgodność)."""
+    langs = {_market.get(c)["lang"] for c in _market.codes()} | {"en"}
+    if _HOME["code"] != "pl":
+        langs.add("pl")
+    return langs & set(LABELS)
+
+
+def net_label(lang):
+    """Dopisek pod ceną: z polskim VAT tylko w serwisie, którego rynek domyślny wystawia z VAT (CRM PL)."""
+    vat = str(_HOME.get("contract_vat") or "0")
+    if vat not in ("", "0") and lang in NET_WITH_VAT:
+        return NET_WITH_VAT[lang].format(vat=vat)
+    return LABELS[lang]["net"]
 
 
 class OfferError(ValueError):
@@ -184,8 +208,8 @@ def normalize(data):
     """Sprawdza i uzupełnia dane oferty. Rzuca OfferError z opisem po polsku."""
     if not isinstance(data, dict):
         raise OfferError("offer musi być obiektem")
-    raw_lang = str(data.get("language") or "lt").lower()[:2]
-    lang = raw_lang if raw_lang in LABELS else "lt"
+    raw_lang = str(data.get("language") or "").lower()[:2]
+    lang = raw_lang if raw_lang in offer_languages() else _HOME["lang"]
     d = {"language": lang}
     for f, maxlen in (("client", 80), ("headline", 40), ("subtitle", 220), ("intro", 600),
                       ("price_title", 60), ("price_sub", 90), ("price", 20), ("included", 300),
@@ -218,7 +242,7 @@ def normalize(data):
 def _site(d, email):
     """Strona w stopce: domena skrzynki nadawcy (33bots.lt / 33bots.de), inaczej domena rynku."""
     dom = (email or "").rsplit("@", 1)[-1].lower()
-    return dom if dom.startswith("33bots.") else SITE.get(d["language"], "33bots.lt")
+    return dom if dom.startswith("33bots.") else SITE.get(d["language"], _HOME["domain"])
 
 
 def render_offer_pdf(data, contact):
@@ -315,7 +339,7 @@ def render_offer_pdf(data, contact):
     if d["price_sub"]:
         _text(c, ML + 26, _y(pt + 74), d["price_sub"], "Poppins-Light", 8.5, MUT)
     _text(c, MR - 26, _y(pt + 64), d["price"], "Poppins-Bold", 27, ACC2, right=True)
-    _text(c, MR - 26, _y(pt + 81), L["net"], "Poppins-Light", 8, MUT, right=True)
+    _text(c, MR - 26, _y(pt + 81), net_label(d["language"]), "Poppins-Light", 8, MUT, right=True)
     c.setStrokeColor(LINE)
     c.setLineWidth(0.7)
     c.line(ML + 26, _y(pt + 92), MR - 26, _y(pt + 92))

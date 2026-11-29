@@ -1,21 +1,27 @@
-"""Kalkulator wyceny wynajmu robota (Litwa i Niemcy): stawka za czas na miejscu + dojazd od granicy.
+"""Kalkulator wyceny wynajmu robota: stawka za czas na miejscu + dojazd (ten sam plik w CRM PL i LT/DE).
 
-Zasady (EUR, netto), osobno dla każdego rynku (market.py, zmiana w Railway):
-- 8 h na miejscu = cena bazowa rynku (LT 2100 €), 4 h = 6/8 tej ceny, 2 h = połowa (mnożniki jak w Polsce),
-- dojazd = stawka za km w jedną stronę × 2 (tam i z powrotem), km liczone od granicy z Polską,
+Zasady wspólne — stawki każdego rynku są w market.py (zmiana w Railway: CALC_<NAZWA>_<RYNEK>, np. CALC_BASE_8H_DE):
+- 8 h na miejscu = cena bazowa rynku, 4 h = 6/8 tej ceny, 2 h = połowa,
+- dojazd = stawka za km w jedną stronę × 2 (tam i z powrotem),
 - każda godzina po 22:00 (do 6:00 rano) liczy się × 1,5 stawki godzinowej pakietu,
-- nocleg jest zawsze — jeden za każdy dzień wynajmu (ekipa zostaje na miejscu, jeden dojazd),
-- dojazd (razem z noclegami) nie może być więcej niż 30% ceny — jeśli jest, cena idzie
-  w górę tak, żeby stanowił dokładnie 30%,
+- dojazd (razem z noclegami) nie może być więcej niż 30% ceny — jeśli jest, cena idzie w górę tak, żeby stanowił
+  dokładnie 30% (daleki wyjazd zabiera cały dzień ekipy),
 - kilka dni z rzędu: 2 dni −10%, 3 dni i więcej −15% od całości,
-- cena nigdy nie jest niższa niż cena minimalna rynku (Litwa i Niemcy: 1 900 €, CALC_MIN_PRICE_LT / _DE).
-Stawki w Railway → Variables: CALC_BASE_8H_LT / _DE, CALC_KM_RATE_LT / _DE, CALC_LODGING_LT / _DE
-(dla Litwy działają też stare nazwy bez końcówki: CALC_BASE_8H, CALC_KM_RATE, CALC_LODGING).
+- cena do oferty: pełne setki (reszta od `round_up_from` w górę → następna setka).
+
+Polska (PLN, z Warszawy albo z Katowic): 8 h = 5 500 zł, 1,50 zł/km; nocleg 300 zł dopiero powyżej 300 km — bliżej
+ekipa wraca codziennie (dojazd za każdy dzień), dalej zostaje na miejscu (jeden dojazd + nocleg za każdy dzień);
+bez ceny minimalnej; do oferty zawsze w górę do setki.
+Litwa i Niemcy (EUR, km od granicy z Polską): nocleg zawsze — jeden za każdy dzień (ekipa zostaje, jeden dojazd);
+cena minimalna 1 900 € (CALC_MIN_PRICE_LT / _DE); do oferty pełne setki, od 25 € w górę (CALC_ROUND_UP_FROM).
+Dla Litwy działają też stare nazwy zmiennych bez końcówki: CALC_BASE_8H, CALC_KM_RATE, CALC_LODGING.
 """
 import math
 import os
 
 import market as _market
+
+CURRENCY = {"PLN": "zł", "EUR": "€"}
 
 
 def _env_num(name, default):
@@ -25,15 +31,29 @@ def _env_num(name, default):
         return default
 
 
-def rates(code="lt"):
-    """Cennik rynku: {base, km, lodging, departures {klucz: (etykieta, „od …”, (lat, lon))}, code}."""
-    m = _market.get(code)
+def _round_up_from(m):
+    """Od ilu jednostek reszty cena do oferty idzie do następnej setki (PL: zawsze w górę, LT/DE: od 25 €)."""
+    raw = os.environ.get(f"CALC_ROUND_UP_FROM_{m['code'].upper()}", "").strip()
+    if raw:
+        return int(_env_num(f"CALC_ROUND_UP_FROM_{m['code'].upper()}", 25))
+    if m["code"] != "pl" and os.environ.get("CALC_ROUND_UP_FROM", "").strip():
+        return int(_env_num("CALC_ROUND_UP_FROM", 25))  # dawna wspólna zmienna serwisu LT/DE
+    return int(m.get("price_round_up_from", 25))
+
+
+def rates(code=None):
+    """Cennik rynku: {code, cur, base, km, lodging, lodging_from_km, min, round_up_from, departures}.
+    lodging_from_km None = nocleg zawsze; departures {klucz: (etykieta, „z …”, (lat, lon))}."""
+    m = _market.get(code or _market.DEFAULT)
     return {
         "code": m["code"],
+        "cur": CURRENCY.get(m.get("currency", "EUR"), m.get("currency", "EUR")),
         "base": int(_market.env_num(m["code"], "CALC_BASE_8H", m["price_base"])),
         "km": _market.env_num(m["code"], "CALC_KM_RATE", m["price_km"]),
         "lodging": int(_market.env_num(m["code"], "CALC_LODGING", m["price_lodging"])),
+        "lodging_from_km": m.get("price_lodging_from_km"),
         "min": int(_market.env_num(m["code"], "CALC_MIN_PRICE", m.get("price_min", 0))),
+        "round_up_from": _round_up_from(m),
         "departures": _departures(m),
     }
 
@@ -47,22 +67,23 @@ def _departures(m):
     return deps
 
 
-_LT = rates("lt")
-BASE_8H = _LT["base"]  # wartości litewskie — zgodność ze starszym kodem
+# cennik rynku domyślnego tego serwisu (CRM PL: Polska, CRM LT/DE: Litwa) — stałe dla starszego kodu i szablonów
+_DEFAULT = rates()
+BASE_8H = _DEFAULT["base"]
 HOUR_FACTORS = {8: 8 / 8, 4: 6 / 8, 2: 4 / 8}
-KM_RATE = _LT["km"]
+KM_RATE = _DEFAULT["km"]
 TRIPS = 2
 TRAVEL_MAX_SHARE = 0.30
-ROUND_TO = int(_env_num("CALC_ROUND_TO", 50))
+ROUND_TO = 100 if _DEFAULT["code"] == "pl" else int(_env_num("CALC_ROUND_TO", 50))
 NIGHT_FROM, NIGHT_TO = 22, 6   # godziny nocne: od 22:00 do 6:00
 NIGHT_MULT = 1.5               # godzina nocna = 1,5 × stawka godzinowa pakietu
-LODGING_KM = 0                 # nocleg zawsze (każdy dzień wynajmu)
-LODGING_COST = _LT["lodging"]
+LODGING_KM = _DEFAULT["lodging_from_km"] or 0  # 0 = nocleg zawsze
+LODGING_COST = _DEFAULT["lodging"]
 DAY_DISCOUNTS = {2: 0.10, 3: 0.15}  # rabat od całości; więcej dni = jak za 3
 MAX_DAYS = 7
 
-DEPARTURES = {k: v[0] for k, v in _LT["departures"].items()}
-DEPARTURES_FROM = {k: v[1] for k, v in _LT["departures"].items()}
+DEPARTURES = {k: v[0] for k, v in _DEFAULT["departures"].items()}
+DEPARTURES_FROM = {k: v[1] for k, v in _DEFAULT["departures"].items()}
 
 
 def parse_start(text):
@@ -103,19 +124,20 @@ def day_discount(days):
 
 def quote(hours, km_one_way, night=0.0, days=1, r=None):
     """Wycena dla liczby godzin dziennie (2/4/8), odległości w jedną stronę (km), godzin po 22:00
-    dziennie (`night`, np. z night_hours()) i liczby dni. Zwraca dict z rozbiciem
-    (base, night_extra — za jeden dzień; onsite, travel, lodging — za całość)."""
+    dziennie (`night`, np. z night_hours()) i liczby dni; `r` = rates(rynek), domyślnie rynek tego serwisu.
+    Zwraca dict z rozbiciem (base, night_extra — za jeden dzień; onsite, travel, lodging — za całość)."""
     if hours not in HOUR_FACTORS:
         raise ValueError(f"czas: {', '.join(str(h) for h in sorted(HOUR_FACTORS))} h")
     days = max(1, min(int(days or 1), MAX_DAYS))
     km = int(round(max(0.0, float(km_one_way or 0))))
     night = min(max(0.0, float(night or 0)), float(hours))
-    r = r or _LT
+    r = r or _DEFAULT
     base = round(r["base"] * HOUR_FACTORS[hours])
     hourly = base / hours
     night_extra = round(night * hourly * (NIGHT_MULT - 1))
     onsite = (base + night_extra) * days
-    stays = True  # LT: nocleg zawsze — ekipa zostaje na miejscu, jeden dojazd
+    lodging_from = r.get("lodging_from_km")
+    stays = lodging_from is None or km > lodging_from  # daleko (albo zawsze): ekipa zostaje; blisko: wraca codziennie
     round_trips = 1 if stays else days
     travel = round(km * r["km"] * TRIPS) * round_trips
     nights = days if stays else 0
@@ -130,7 +152,7 @@ def quote(hours, km_one_way, night=0.0, days=1, r=None):
     discount = round(subtotal * pct)
     total = subtotal - discount
     minimum = int(r.get("min") or 0)
-    min_raise = minimum - total if total < minimum else 0  # cena minimalna rynku (Litwa: 1 900 €)
+    min_raise = minimum - total if total < minimum else 0  # cena minimalna rynku (Litwa i Niemcy: 1 900 €)
     total += min_raise
     return {
         "hours": hours, "days": days, "km": km, "base": base, "hourly": hourly, "night": night,
@@ -138,26 +160,29 @@ def quote(hours, km_one_way, night=0.0, days=1, r=None):
         "nights": nights, "lodging": lodging, "raise_by": raise_by, "subtotal": subtotal,
         "discount_pct": pct, "discount": discount, "total": total,
         "travel_share": trip / subtotal if subtotal else 0.0,
-        "rounded": round_price(total), "rate": r["km"], "lodging_cost": r["lodging"], "base8": r["base"],
-        "min": minimum, "min_raise": min_raise,
+        "rounded": round_price(total, r.get("round_up_from")), "rate": r["km"], "lodging_cost": r["lodging"],
+        "lodging_km": lodging_from, "base8": r["base"], "min": minimum, "min_raise": min_raise,
+        "cur": r.get("cur") or _DEFAULT["cur"],
     }
 
 
-ROUND_UP_FROM = int(_env_num("CALC_ROUND_UP_FROM", 25))  # reszta od tylu € w górę -> następna setka
+ROUND_UP_FROM = _DEFAULT["round_up_from"]
 
 
-def round_price(total):
-    """Cena do oferty: pełne setki, od 25 € w górę — 2024 → 2000, 2125 → 2200."""
+def round_price(total, up_from=None):
+    """Cena do oferty: pełne setki. LT/DE (od 25 € w górę): 2024 → 2000, 2125 → 2200; PL (zawsze w górę): 4125 → 4200."""
+    up_from = ROUND_UP_FROM if up_from is None else up_from
     base = int(total // 100) * 100
-    return base + 100 if total - base >= ROUND_UP_FROM else base
+    return base + 100 if total - base >= up_from else base
 
 
 def fmt_num(value):
     return f"{value:g}".replace(".", ",")
 
 
-def fmt_zl(value):
-    return f"{int(round(value)):,}".replace(",", " ") + " €"
+def fmt_zl(value, cur=None):
+    """Kwota w walucie rynku: „5 500 zł” w CRM PL, „2 100 €” w CRM LT/DE (nazwa z czasów samego CRM PL)."""
+    return f"{int(round(value)):,}".replace(",", " ") + " " + (cur or _DEFAULT["cur"])
 
 
 def days_label(n):
@@ -166,35 +191,38 @@ def days_label(n):
 
 def describe(q, departure_label="", place=""):
     """Rozbicie wyceny jednym tekstem (do notatki w leadzie i dla asystenta)."""
+    cur = q.get("cur") or _DEFAULT["cur"]
+    money = lambda v: fmt_zl(v, cur)  # noqa: E731
     route = f"{departure_label} → {place}, " if departure_label and place else ""
-    rate = f"{q.get('rate', KM_RATE):.2f}".replace(".", ",")  # €/km
+    rate = f"{q.get('rate', KM_RATE):.2f}".replace(".", ",")
     days = q.get("days", 1)
     per_day = " / dzień" if days > 1 else ""
-    lines = [f"Wycena: {q['hours']} h na miejscu = {fmt_zl(q['base'])}{per_day}"]
+    lines = [f"Wycena: {q['hours']} h na miejscu = {money(q['base'])}{per_day}"]
     if q.get("night_extra"):
         lines.append(f"Dopłata nocna: {fmt_num(q['night'])} h po {NIGHT_FROM}:00 (× {fmt_num(NIGHT_MULT)}) "
-                     f"= +{fmt_zl(q['night_extra'])}{per_day}")
+                     f"= +{money(q['night_extra'])}{per_day}")
     if days > 1:
-        lines.append(f"Na miejscu razem: {days_label(days)} = {fmt_zl(q['onsite'])}")
+        lines.append(f"Na miejscu razem: {days_label(days)} = {money(q['onsite'])}")
     one_trip = q["travel"] // max(1, q.get("round_trips", 1))
     trips = f" × {q['round_trips']} (codzienny powrót)" if q.get("round_trips", 1) > 1 else ""
-    lines.append(f"Dojazd: {route}≈{q['km']} km × 2 × {rate} € = {fmt_zl(one_trip)}{trips}"
-                 + (f" = {fmt_zl(q['travel'])}" if trips else ""))
+    lines.append(f"Dojazd: {route}≈{q['km']} km × 2 × {rate} {cur} = {money(one_trip)}{trips}"
+                 + (f" = {money(q['travel'])}" if trips else ""))
     if q.get("lodging"):
         nights = q.get("nights", 1)
-        lines.append(f"Nocleg: {nights} × {fmt_zl(q.get('lodging_cost', LODGING_COST))} = +{fmt_zl(q['lodging'])}"
-                     if nights > 1 else f"Nocleg: +{fmt_zl(q['lodging'])}")
+        label = f"Nocleg (powyżej {q['lodging_km']} km)" if q.get("lodging_km") else "Nocleg"
+        lines.append(f"{label}: {nights} × {money(q.get('lodging_cost', LODGING_COST))} = +{money(q['lodging'])}"
+                     if nights > 1 else f"{label}: +{money(q['lodging'])}")
     if q["raise_by"]:
         lines.append(f"Dojazd{' z noclegiem' if q.get('lodging') else ''} > {int(TRAVEL_MAX_SHARE * 100)}% ceny "
-                     f"→ cena podniesiona o {fmt_zl(q['raise_by'])}")
+                     f"→ cena podniesiona o {money(q['raise_by'])}")
     if q.get("discount"):
         lines.append(f"Rabat za {days_label(days)} (−{q['discount_pct'] * 100:.0f}% od całości "
-                     f"{fmt_zl(q['subtotal'])}): −{fmt_zl(q['discount'])}")
+                     f"{money(q['subtotal'])}): −{money(q['discount'])}")
     if q.get("min_raise"):
-        lines.append(f"Cena minimalna {fmt_zl(q['min'])} → +{fmt_zl(q['min_raise'])}")
-    lines.append(f"Razem: {fmt_zl(q['total'])} netto (dojazd{' z noclegiem' if q.get('lodging') else ''} "
+        lines.append(f"Cena minimalna {money(q['min'])} → +{money(q['min_raise'])}")
+    lines.append(f"Razem: {money(q['total'])} netto (dojazd{' z noclegiem' if q.get('lodging') else ''} "
                  f"{q['travel_share'] * 100:.0f}% ceny przed rabatem), " if q.get("discount") else
-                 f"Razem: {fmt_zl(q['total'])} netto (dojazd{' z noclegiem' if q.get('lodging') else ''} "
+                 f"Razem: {money(q['total'])} netto (dojazd{' z noclegiem' if q.get('lodging') else ''} "
                  f"{q['travel_share'] * 100:.0f}% ceny), ")
-    lines[-1] += f"do oferty: {fmt_zl(q['rounded'])}"
+    lines[-1] += f"do oferty: {money(q['rounded'])}"
     return "\n".join(lines)

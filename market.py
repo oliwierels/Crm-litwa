@@ -31,6 +31,13 @@ ALL = {
         # umowa: VAT 23%, wykonawca do wyboru (33Bots Bartosz Wysocki albo Robonova Oliwier Latek — journey.CONTRACTORS)
         "contract_vat": "23", "contractors": True,
         "default_owner": 3,  # opiekun nowych leadów bez wskazanej osoby: Jerzy (obsługuje wszystkie polskie leady)
+        # --- kalkulator (pricing.py): PLN, z Warszawy albo z Katowic; nocleg dopiero powyżej 300 km (bliżej ekipa
+        # wraca codziennie), bez ceny minimalnej, do oferty zawsze w górę do pełnej setki ---
+        "price_base": 5500, "price_km": 1.5, "price_lodging": 300, "price_min": 0,
+        "price_lodging_from_km": 300, "price_round_up_from": 1,
+        "departures": {"warszawa": ("Warszawa", "z Warszawy", (52.2297, 21.0122)),
+                       "katowice": ("Katowice", "z Katowic", (50.2649, 19.0238))},
+        "calc_from": "z Warszawy albo z Katowic",
     },
     "lt": {
         "code": "lt", "lang": "lt", "flag": "🇱🇹", "name": "Litwa", "country": "LT", "domain": "33bots.lt",
