@@ -61,6 +61,25 @@ def test_compose_fields_match_market_mode(ctx, monkeypatch):
     assert "Wysłać mail do:" in html  # zawsze potwierdzenie przed wysyłką
 
 
+@pytest.mark.parametrize("code", sorted(crm.markets.MARKETS))
+def test_client_form_in_market_language(ctx, code):
+    """Formularz /f/<token> w języku rynku leada (CRM PL: tylko dawne leady z Litwy — po litewsku). Bez wysyłania
+    formularza: wysłany w CRM LT/DE może sam wysłać wycenę klientowi."""
+    lead = crm.Lead(company=f"Formularz {code}", stage="Nowy", assigned_to=1, location="Vilnius", market=code,
+                    form_token=f"szablony-{code}-0123456789")
+    crm.db.session.add(lead)
+    crm.db.session.commit()
+    form_code = code if crm.markets.get(code).get("form") else "lt"
+    m = crm.markets.get(form_code)
+    r = ctx.get(f"/f/{lead.form_token}")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and f'<html lang="{m["html_lang"]}">' in html
+    assert m["form"]["h1"] in html and m["form"]["send"] in html and m["form"]["done_h1"] not in html
+    with crm.app.test_request_context(f"/f/{lead.form_token}"):
+        done = crm._render_lead_form(lead, True)
+    assert m["form"]["done_h1"] in done and m["form"]["send"] not in done
+
+
 def test_journey_panel_robot_only_with_robot_panel(ctx):
     lead = crm.Lead(company="Szablony Hotel", stage="Wygrany", assigned_to=1, contact_email="k@szablony.test",
                     contact_phone="600100200", location="Warszawa", value_pln=5000, market=CODE)

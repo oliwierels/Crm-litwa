@@ -31,7 +31,7 @@ z `contractors`).
 **Wspólne pliki** (identyczne w Moja-apka i Crm-litwa): `market.py`, `journey.py`, `robot_agent.py`,
 `sales_rules.py`, `health.py`, `team.py`, `logistics.py`, `poczta.py`, `pricing.py` i `offers.py` (od 29.11 — cennik
 i oferta każdego rynku z `market.py`), **cały katalog `parts/`**, **szablony `templates/`** (od 29.11 wszystkie
-poza `crm/lead_detail.html` i `crm/lead_form.html`), `static/docs/`
+poza `crm/lead_detail.html`), `static/docs/`
 (instrukcje bazy wiedzy PL / LT / DE), CI `.github/workflows/testy.yml`; wspólne testy m.in. `test_mail_market.py`,
 `test_mail_task_check.py`, `test_pages_open.py`, `test_next_step.py`, `test_daily_report.py`.
 
@@ -59,8 +59,8 @@ skrzynki) to osobna droga: zapytania z maili.
 1. **R2 dalej** — ujednolicić pozostałe różne funkcje tematami (ClickUp, oferty i pisanie maili, asystent,
    strażnik, inFakt i faktury, statystyki) i dołożyć do drugiego CRM funkcje jednostronne, uśpione ustawieniem rynku
    albo brakiem klucza (robot, koszty, WhatsApp / Viber, przenoszenie z PL). Cel: oba `crm.py` identyczne.
-2. **R3** — wspólne szablony: zrobione poza `lead_detail.html` i `lead_form.html` (różnią się, bo różnią się trasy
-   w `crm.py` — zostają na R2). Różnice rynków w szablonach biorą się z ustawień rynku (`mkt`), np. Poczta
+2. **R3** — wspólne szablony: zrobione poza `lead_detail.html` (różni się, bo różni się trasa karty leada w `crm.py` —
+   zostaje na R2). Formularz klienta `/f/<token>`: teksty z `market.py` (`form`); w CRM PL tylko dawne leady z Litwy. Różnice rynków w szablonach biorą się z ustawień rynku (`mkt`), np. Poczta
    i nowy mail z tłumaczeniem tylko przy `translate_mail` (CRM LT/DE), osobowość robota tylko tam, gdzie jest
    `robot_panel` (CRM PL). Każdy ujednolicony szablon sprawdzony porównaniem wyrenderowanego HTML przed i po
    w obu CRM. `pricing.py` i `offers.py` wspólne, pilnują ich testy kwot `test_pieniadze_*.py`.
