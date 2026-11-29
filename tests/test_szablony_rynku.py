@@ -1,6 +1,7 @@
 """Wspólne szablony (R3): różnice CRM PL i LT/DE biorą się z ustawień rynku, nie z osobnych plików. Ten sam plik
 w CRM PL i LT/DE — Poczta i nowy mail tłumaczą tylko na rynkach z translate_mail (CRM LT/DE), CRM PL ma jedną
 kolumnę i wysyła pola subject / body; osobowość robota na karcie leada tylko w CRM z ElevenLabs (robot_panel)."""
+import inspect
 import json
 from datetime import date, datetime, timedelta
 
@@ -46,19 +47,41 @@ def test_poczta_translation_only_on_translate_market(ctx):
         assert "Wcześniejsza korespondencja (cytat)" in html
 
 
-def test_compose_fields_match_market_mode(ctx, monkeypatch):
+# backend tego CRM: dwujęzyczny (CRM LT/DE — wysyła body_out, szkic Claude’a w dwóch językach) albo jednokolumnowy (PL)
+TWO_LANG_BACKEND = "body_out" in inspect.getsource(crm._mail_send_from_form)
+
+
+@pytest.mark.parametrize("code", sorted(crm.markets.ALL))
+def test_compose_sends_fields_the_backend_reads(ctx, monkeypatch, code):
+    """Nowy mail otwiera się na KAŻDYM rynku i wysyła dokładnie te pola, które czyta backend tego CRM — także gdy
+    serwis dostałby rynek, którego dziś nie ma (np. CRM PL z rynkiem z tłumaczeniem dawał 500: brak lang_names)."""
     box = {"login": "kontakt@szablony.test", "pwd": "x", "host": "imap.szablony.test", "port": 993,
-           "label": "Kontakt", "key": "kontakt", "market": CODE, "user_id": None}
-    monkeypatch.setattr(crm, "mail_boxes", lambda code="all": [box])
-    html = ctx.get("/crm/poczta/nowa").get_data(as_text=True)
-    assert 'id="mc-form"' in html and 'name="subject"' in html and 'name="body"' in html
-    if TR:  # piszesz po polsku, klient dostaje body_out / subject_out
+           "label": "Kontakt", "key": "kontakt", "market": code, "user_id": None}
+    monkeypatch.setattr(crm, "mail_boxes", lambda c="all": [box])
+    monkeypatch.setattr(crm, "current_market", lambda: code)
+    r = ctx.get("/crm/poczta/nowa")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and 'id="mc-form"' in html and 'name="subject"' in html and 'name="body"' in html
+    if TWO_LANG_BACKEND:  # piszesz po polsku, klient dostaje body_out / subject_out
         assert 'name="body_out"' in html and 'name="subject_out"' in html and "draft_pl" in html
         assert "/crm/poczta/przetlumacz" in html and "mcTranslate" in html
     else:  # jedna kolumna: wysyłane jest to, co w polu body
         assert "body_out" not in html and "subject_out" not in html and "draft_pl" not in html
         assert "fd.append('draft'," in html and "mcTranslate" not in html and "/crm/poczta/przetlumacz" not in html
     assert "Wysłać mail do:" in html  # zawsze potwierdzenie przed wysyłką
+
+
+@pytest.mark.parametrize("code", sorted(crm.markets.ALL))
+def test_poczta_opens_on_every_market(ctx, monkeypatch, code):
+    """Poczta z mailem i cytatem otwiera się na każdym rynku (tłumaczenie tylko tam, gdzie rynek ma translate_mail)."""
+    monkeypatch.setattr(crm, "current_market", lambda: code)
+    row = _mail(subject="Robot request", lang="en", body_text="Please.\n\nOn Mon, Jan wrote:\n> old message")
+    row.market = code
+    crm.db.session.commit()
+    r = ctx.get(f"/crm/poczta?f=all&m={row.id}")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 200 and "Please." in html
+    assert ("🇵🇱 Po polsku" in html) == bool(crm.markets.get(code).get("translate_mail"))
 
 
 @pytest.mark.parametrize("code", sorted(crm.markets.MARKETS))

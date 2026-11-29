@@ -1,12 +1,13 @@
 {% extends "crm/base.html" %}
 {% block title %}Nowy mail – 33bots CRM{% endblock %}
 {% block page_title %}<a href="{{ url_for('crm_mail') }}" style="color:var(--muted);font-weight:400;text-decoration:none">📬 Poczta</a> / {{ 'Odpowiedź' if reply else ('Przekazanie' if fwd else 'Nowy mail') }}{% endblock %}
-{# Dwa tryby według rynku (market.py: translate_mail): CRM LT/DE — piszesz po polsku, obok wersja w języku klienta
-   (pola subject_out / body_out, szkic Claude’a w obu językach); CRM PL — jedna kolumna (subject / body). #}
+{# Dwa tryby według trasy crm_mail_compose: gdy podaje język klienta (target_lang — dziś CRM LT/DE, rynki z translate_mail),
+   piszesz po polsku, obok wersja w języku klienta (pola subject_out / body_out, szkic Claude’a w obu językach); bez niego
+   (CRM PL) jedna kolumna (subject / body). Tryb idzie za tym, co czyta backend, nie za samym rynkiem. #}
 
 {% block extra_head %}
 <style>
-{% if mkt.translate_mail %}
+{% if target_lang is defined %}
 .mc-grid { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
 .mc-col { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; min-width:0; }
 .mc-col h4 { margin:0 0 8px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); display:flex; align-items:center; gap:8px; }
@@ -15,23 +16,23 @@
 {% endif %}
 .mc-head { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; margin-bottom:14px; display:grid; grid-template-columns: 80px 1fr; gap:8px 10px; align-items:center; font-size:12.5px; }
 .mc-head label { color:var(--muted); }
-{% if not mkt.translate_mail %}
+{% if target_lang is not defined %}
 .mc-col { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; max-width:980px; }
 .mc-col textarea { width:100%; min-height:320px; font-size:13px; line-height:1.55; resize:vertical; }
 {% endif %}
 .mc-sig { white-space:pre-wrap; font-size:12px; color:var(--muted); border-top:1px dashed var(--border); margin-top:8px; padding-top:6px; }
 .mc-status { font-size:11.5px; color:var(--muted); }
-.mc-ai { background:color-mix(in srgb, var(--accent) 8%, var(--panel)); border:1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius:var(--radius); padding:12px 14px; margin-bottom:14px;{% if not mkt.translate_mail %} max-width:980px;{% endif %} }
+.mc-ai { background:color-mix(in srgb, var(--accent) 8%, var(--panel)); border:1px solid color-mix(in srgb, var(--accent) 35%, var(--border)); border-radius:var(--radius); padding:12px 14px; margin-bottom:14px;{% if target_lang is not defined %} max-width:980px;{% endif %} }
 .mc-ai-head { font-weight:700; font-size:13px; margin-bottom:8px; }
 .mc-ai textarea { width:100%; font-size:13px; line-height:1.5; resize:vertical; }
 .mc-ai details { margin-top:6px; font-size:12px; }
 .mc-ai summary { cursor:pointer; color:var(--accent); margin-bottom:4px; }
-@media (max-width: 900px) { {% if mkt.translate_mail %}.mc-grid { grid-template-columns: 1fr; } {% endif %}.mc-head { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { {% if target_lang is defined %}.mc-grid { grid-template-columns: 1fr; } {% endif %}.mc-head { grid-template-columns: 1fr; } }
 </style>
 {% endblock %}
 
 {% block content %}
-{% set tr = mkt.translate_mail %}
+{% set tr = target_lang is defined %}
 {% set tld = (mkt.domain or '33bots.pl').rsplit('.', 1)[-1] %}
 {% if not boxes %}
 <div class="panel" style="padding:20px">⚠️ Nie ma skrzynki, z której można wysłać — ustaw w Railway hasła skrzynek (SMTP_PASS_&lt;IMIĘ&gt;, INBOX_IMAP_PASS albo MAIL_PASSWORD).</div>
@@ -131,7 +132,7 @@
 
 {% block scripts %}
 {% if boxes %}
-{% set tr = mkt.translate_mail %}
+{% set tr = target_lang is defined %}
 <script>
 const MC_SIGS = {{ signatures|tojson }};
 const MC_AI = {{ 'true' if ai_ok else 'false' }};
