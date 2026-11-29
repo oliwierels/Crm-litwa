@@ -342,6 +342,8 @@ def render_offer_pdf(data, contact):
 def offer_filename(client):
     import re
     import unicodedata
+    # ł, ß itp. nie rozkładają się na literę z ogonkiem — bez tego „Łódź” dawało „odz”, „Straße” „Strae”
+    client = client.translate(str.maketrans({"ł": "l", "Ł": "L", "ß": "ss", "đ": "d", "Đ": "D", "ø": "o", "Ø": "O"}))
     s = unicodedata.normalize("NFKD", client).encode("ascii", "ignore").decode()
     s = re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")[:60] or "klient"
     return f"Oferta_33bots_{s}.pdf"
