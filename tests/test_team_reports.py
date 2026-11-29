@@ -33,6 +33,7 @@ def _clean():
 def fresh(app, monkeypatch):
     monkeypatch.setenv("DAY_REPORTS", "1")
     monkeypatch.setattr(team, "is_required_day", lambda d: True)  # test nie zależy od dnia tygodnia ani świąt
+    monkeypatch.setattr(crm, "team_local_hour", lambda: 11)  # ani od godziny (od 17:00 blokada za brak dzisiejszego)
     monkeypatch.setattr(crm, "_ai_client", lambda: None)
     _clean()
     yield

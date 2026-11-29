@@ -8974,6 +8974,7 @@ def health_check_pass(diag=True, fix=True):
         app.logger.exception("health_continuity")
         found["check:continuity"] = {"level": "yellow", "title": "Strażnik: nie udało się sprawdzić ciągłości pracy",
                                      "detail": f"{type(e).__name__}: {e}"[:400]}
+    found.update(health_security())  # hasło do CRM i klucz sesji (parts/logowanie.py)
     for key, alarm in found.items():
         alarm["hint"] = _health_hint(key, alarm)
     prev = _setting_json(HEALTH_ALARMS_KEY, {})

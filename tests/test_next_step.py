@@ -23,6 +23,7 @@ MADE = []
 def defaults(app, monkeypatch):
     monkeypatch.delenv("AUTO_TASKS", raising=False)
     monkeypatch.setattr(crm, "_ai_client", lambda: None)
+    monkeypatch.setattr(crm, "MAIL_TASKS_SHOW_FROM", 24)  # sprawy z poczty (od 16:00) — testy nie zależą od godziny
     yield
     # sprzątanie: leady z tych testów nie mogą zostać aktywne bez kroku (inne testy liczą np. audyt ofert)
     crm.db.session.rollback()

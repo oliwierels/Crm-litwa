@@ -22,6 +22,26 @@ LT = {
     "Zaloguj się, żeby wejść do CRM": "Prisijunkite, kad patektumėte į CRM",
     "Hasło": "Slaptažodis",
     "Kim jesteś": "Kas jūs esate",
+    "Wybierz siebie i wpisz hasło zespołu.": "Pasirinkite save ir įveskite komandos slaptažodį.",
+    "Nieprawidłowe hasło": "Neteisingas slaptažodis",
+    "Za dużo nieudanych prób — spróbuj ponownie za kwadrans.":
+        "Per daug nesėkmingų bandymų – bandykite dar kartą po penkiolikos minučių.",
+    "Logowanie chwilowo wstrzymane (bardzo dużo nieudanych prób) — spróbuj ponownie za kwadrans.":
+        "Prisijungimas laikinai sustabdytas (labai daug nesėkmingų bandymų) – bandykite dar kartą po penkiolikos minučių.",
+    "Sesja wygasła — zaloguj się ponownie": "Sesija baigėsi – prisijunkite iš naujo",
+    "CRM bez hasła — każdy, kto zna adres, widzi leady i dane klientów":
+        "CRM be slaptažodžio – kiekvienas, žinantis adresą, mato potencialius klientus ir klientų duomenis",
+    "Ustaw CRM_PASSWORD w Railway (serwis CRM → Variables → New Variable). Po zapisaniu Railway sam wdroży CRM "
+    "ponownie, a wejście będzie wymagało hasła.":
+        "Nustatykite CRM_PASSWORD Railway (CRM paslauga → Variables → New Variable). Išsaugojus Railway pats iš naujo "
+        "įdiegs CRM, o įėjimui reikės slaptažodžio.",
+    "Hasło do CRM jest krótkie (mniej niż 12 znaków)": "CRM slaptažodis per trumpas (mažiau nei 12 simbolių)",
+    "Ustaw dłuższe CRM_PASSWORD w Railway — po zmianie wszyscy logują się raz nowym hasłem.":
+        "Nustatykite ilgesnį CRM_PASSWORD Railway – po pakeitimo visi kartą prisijungia nauju slaptažodžiu.",
+    "Brak stałego klucza sesji — po każdym restarcie wszyscy są wylogowani":
+        "Nėra pastovaus sesijos rakto – po kiekvieno paleidimo iš naujo visi atjungiami",
+    "Ustaw SECRET_KEY w Railway: długi losowy ciąg (co najmniej 32 znaki).":
+        "Nustatykite SECRET_KEY Railway: ilga atsitiktinė eilutė (bent 32 simboliai).",
     "Konto": "Paskyra",
     "Szukaj": "Ieškoti",
     "Szukaj...": "Ieškoti...",

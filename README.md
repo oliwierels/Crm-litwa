@@ -33,8 +33,8 @@ wystarczy dopisać parę do `lt_strings.py`.
 | Zmienna | Wartość |
 |---|---|
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Add Reference) |
-| `SECRET_KEY` | dowolny długi losowy ciąg |
-| `CRM_PASSWORD` | hasło do CRM |
+| `SECRET_KEY` | dowolny długi losowy ciąg (co najmniej 32; bez stałego klucza każdy restart wylogowuje) |
+| `CRM_PASSWORD` | hasło zespołu do CRM, co najmniej 12 znaków — najlepiej to samo co w CRM PL. Bez niego każdy, kto zna adres, wejdzie do CRM (strażnik pokazuje czerwony alarm). Logowanie pamięta urządzenie 30 dni; 8 błędnych prób z jednego adresu albo 100 ze wszystkich razem = 15 min blokady nowych logowań; zmiana hasła wylogowuje wszystkich. Bez logowania działają tylko formularz dla klienta, Viber, webhook WhatsApp i konektor MCP (chroni go `MCP_SECRET`) — `parts/logowanie.py` |
 | `PUBLIC_URL` | (opcjonalnie) adres tego CRM, np. `https://web-production-8c630.up.railway.app` — wartość inna niż prawdziwy adres `https://…` jest ignorowana |
 | `SMTP_HOST`, `SMTP_PORT` | serwer poczty cyber_Folks (465 albo 587) |
 | `SMTP_USER_LT`, `SMTP_PASS_LT` | `o.latek@33bots.lt` + hasło — auto-mail z formularzem |

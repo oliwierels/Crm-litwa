@@ -10,8 +10,9 @@ def index():
 
 @app.route("/crm/set_user/<int:uid>")
 def set_user(uid):
-    resp = make_response(redirect(request.referrer or url_for("crm_dashboard")))
-    resp.set_cookie("crm_user", str(uid), max_age=60 * 60 * 24 * 365)
+    resp = make_response(redirect(_safe_back()))  # powrót tylko na stronę tego CRM
+    if uid in USERS_BY_ID:
+        set_user_cookie(resp, uid)
     return resp
 
 
