@@ -42,6 +42,17 @@ LT = {
         "Nėra pastovaus sesijos rakto – po kiekvieno paleidimo iš naujo visi atjungiami",
     "Ustaw SECRET_KEY w Railway: długi losowy ciąg (co najmniej 32 znaki).":
         "Nustatykite SECRET_KEY Railway: ilga atsitiktinė eilutė (bent 32 simboliai).",
+    "Konektor MCP (CRM w czacie Claude)": "MCP jungtis (CRM Claude pokalbyje)",
+    "Nowy adres + nagłówek": "Naujas adresas + antraštė",
+    "Dawny adres z sekretem": "Senas adresas su slaptu raktu",
+    "sekret nie trafia do logów": "slaptas raktas nepatenka į žurnalus",
+    "sekret w adresie trafia do logów Railway. Przełącz konektor na nowy adres z nagłówkiem, a gdy przez tydzień "
+    "nikt go nie użyje, ustaw w Railway MCP_URL_SECRET=0.":
+        "slaptas raktas adrese patenka į Railway žurnalus. Perjunkite jungtį į naują adresą su antrašte, o kai "
+        "savaitę niekas juo nesinaudos, Railway nustatykite MCP_URL_SECRET=0.",
+    "nieużywany od tygodnia": "nenaudojamas savaitę",
+    "można go wyłączyć: MCP_URL_SECRET=0 w Railway.": "galima išjungti: MCP_URL_SECRET=0 Railway.",
+    "wyłączony (MCP_URL_SECRET=0)": "išjungtas (MCP_URL_SECRET=0)",
     "Konto": "Paskyra",
     "Szukaj": "Ieškoti",
     "Szukaj...": "Ieškoti...",
