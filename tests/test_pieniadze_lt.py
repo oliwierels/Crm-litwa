@@ -62,6 +62,7 @@ def test_lt_minimum_cap_and_days(lt):
 
 def test_round_price_and_breakdown(lt):
     assert [pricing.round_price(x) for x in (2024, 2025, 2100, 2125, 2149)] == [2000, 2100, 2100, 2200, 2200]
+    assert pricing.ROUND_TO == 100  # krok to pełne setki (nie 50) — tak liczy round_price i tak pokazuje kalkulator
     text = pricing.describe(pricing.quote(2, 0, r=lt))
     assert "Wycena: 2 h na miejscu = 1 050 €" in text and "Nocleg: +70 €" in text
     assert "Cena minimalna 1 900 € → +780 €" in text and text.endswith("do oferty: 1 900 €")

@@ -47,7 +47,7 @@ wystarczy dopisać parę do `lt_strings.py`.
 | `INFAKT_API_KEY` | ten sam co w polskim CRM (faktury z tej samej JDG) |
 | `PL_DATABASE_URL` | adres bazy **polskiego** CRM — do przeniesienia litewskich leadów (patrz niżej) |
 | `CRM_DEFAULT_LANG` | `pl` (domyślnie) albo `lt` — język dla nowych urządzeń |
-| `CALC_BASE_8H`, `CALC_KM_RATE`, `CALC_LODGING`, `CALC_ROUND_TO` | cennik kalkulatora w EUR (domyślnie 1300 / 0,35 / 70 / 50) |
+| `CALC_BASE_8H_LT` / `_DE`, `CALC_KM_RATE_…`, `CALC_LODGING_…`, `CALC_MIN_PRICE_…`, `CALC_ROUND_UP_FROM_…` | cennik kalkulatora w EUR, osobno dla Litwy i Niemiec — bez zmiennych działa cennik z `market.py`: Litwa 2 100 € za 8 h / 0,75 €/km / nocleg 70 € / minimum 1 900 €, Niemcy 2 500 € / 0,75 €/km / 120 € / 1 900 €; do oferty pełne setki, od 25 € reszty w górę. Dla Litwy działają też stare nazwy bez końcówki (`CALC_BASE_8H` itd.). `CALC_ROUND_TO` niczego nie zmienia |
 
 3. Settings → Networking → Generate Domain.
 

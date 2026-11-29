@@ -74,7 +74,9 @@ HOUR_FACTORS = {8: 8 / 8, 4: 6 / 8, 2: 4 / 8}
 KM_RATE = _DEFAULT["km"]
 TRIPS = 2
 TRAVEL_MAX_SHARE = 0.30
-ROUND_TO = 100 if _DEFAULT["code"] == "pl" else int(_env_num("CALC_ROUND_TO", 50))
+# cena do oferty: zawsze pełne setki na każdym rynku; od ilu reszty w górę — round_up_from rynku
+# (PL: zawsze, LT/DE: od 25 €). Dawna zmienna CALC_ROUND_TO (50) nie zmieniała żadnej ceny — już jej nie czytamy.
+ROUND_TO = 100
 NIGHT_FROM, NIGHT_TO = 22, 6   # godziny nocne: od 22:00 do 6:00
 NIGHT_MULT = 1.5               # godzina nocna = 1,5 × stawka godzinowa pakietu
 LODGING_KM = _DEFAULT["lodging_from_km"] or 0  # 0 = nocleg zawsze
@@ -172,8 +174,8 @@ ROUND_UP_FROM = _DEFAULT["round_up_from"]
 def round_price(total, up_from=None):
     """Cena do oferty: pełne setki. LT/DE (od 25 € w górę): 2024 → 2000, 2125 → 2200; PL (zawsze w górę): 4125 → 4200."""
     up_from = ROUND_UP_FROM if up_from is None else up_from
-    base = int(total // 100) * 100
-    return base + 100 if total - base >= up_from else base
+    base = int(total // ROUND_TO) * ROUND_TO
+    return base + ROUND_TO if total - base >= up_from else base
 
 
 def fmt_num(value):
