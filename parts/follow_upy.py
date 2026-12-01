@@ -26,9 +26,10 @@ def ensure_followup_call(lead, sent_on=None, days=FOLLOWUP_CALL_DAYS, after="ofe
     today = to_local(datetime.utcnow()).date()
     sent_on = sent_on or today
     due = datetime.combine(max(sent_on + timedelta(days=days), today), datetime.min.time())
-    # telefon potwierdzający: firma / agencja / partner albo oferta od 10 000 zł → następny dzień roboczy
-    confirm = after == "ofercie wysłanej" and sales_rules.needs_confirm_call(lead.client_type,
-                                                                             to_pln(lead.value_pln, lead.currency))
+    # telefon potwierdzający: firma / agencja / partner albo oferta od 10 000 zł → następny dzień roboczy;
+    # bez wpisanego typu (oferta wychodzi i bez niego) — typ z podpowiedzi CRM
+    confirm = after == "ofercie wysłanej" and sales_rules.needs_confirm_call(
+        lead.client_type or client_type_hint(lead)[0], to_pln(lead.value_pln, lead.currency))
     if confirm:
         due = datetime.combine(max(sales_rules.next_work_day(sent_on), today), datetime.min.time())
     # zapytanie, nie lead.activities — widzi też zadania dodane przed chwilą w tej samej sesji

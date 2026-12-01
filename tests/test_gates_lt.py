@@ -114,6 +114,17 @@ def test_offer_goes_out_without_client_type_and_adds_confirm_call(client, monkey
     assert lead.value_pln == 12000 and lead.stage == "Oferta"
 
 
+def test_untyped_company_small_offer_gets_confirm_call(app):
+    """Firma bez wpisanego typu (oferta wychodzi i bez niego), oferta poniżej 10 000 zł: telefon potwierdzający
+    następnego dnia roboczego jak dla firmy — typ z podpowiedzi CRM."""
+    lead = mk("Orange Polska S.A.", stage="Nowy", value_pln=6000, contact_email="e@orange.com")
+    assert not lead.client_type and crm.client_type_hint(lead)[0] == "firma"
+    crm.record_stage_change(lead, "Oferta", 1)
+    crm.db.session.commit()
+    call = crm.Activity.query.filter_by(lead_id=lead.id, kind="call", done=False).one()
+    assert crm.sales_rules.CONFIRM_CALL_PREFIX in call.notes
+
+
 def test_private_small_offer_keeps_weekly_followup():
     lead = mk("Jan Prywatny", stage="Nowy", client_type="prywatna", value_pln=2750)
     crm.record_stage_change(lead, "Oferta", 1)
