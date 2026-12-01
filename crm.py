@@ -8337,7 +8337,9 @@ def _lead_alert_row(lead):
             "resp_min": lead_response_minutes(lead), "target": sales_rules.RESPONSE_TARGET_MIN,
             "late": (lead_response_minutes(lead) or 0) > sales_rules.RESPONSE_TARGET_MIN,
             "draft_id": next((a.id for a in lead.activities if not a.done
-                              and (a.notes or "").startswith(sales_rules.PRIVATE_DRAFT_PREFIX)), None)}
+                              and (a.notes or "").startswith(sales_rules.PRIVATE_DRAFT_PREFIX)), None),
+            # „Zadzwoniłem” wymaga typu klienta, gdy go jeszcze nie ma — lista z podpowiedzią CRM
+            "client_type": lead.client_type or "", "ct_hint": "" if lead.client_type else client_type_hint(lead)[0]}
 
 
 def mail_tasks_open(code=None):
@@ -8415,6 +8417,14 @@ def crm_lead_handled(lead_id):
     lead = db.session.get(Lead, lead_id) or abort(404)
     user = get_current_user(request)
     how = request.form.get("how", "inne")
+    ct = (request.form.get("client_type") or "").strip()
+    if ct in sales_rules.CLIENT_TYPES:
+        lead.client_type = ct
+    if how == "telefon" and not lead.client_type:  # po pierwszym telefonie wiadomo, kto to — typ klienta obowiązkowy
+        msg = "Wybierz typ klienta — po rozmowie wiadomo, kto to (firma, osoba prywatna, agencja albo partner)."
+        if request.headers.get("X-Requested-With") == "fetch":
+            return jsonify({"error": msg}), 400
+        return redirect(url_for("crm_lead_detail", lead_id=lead.id, typ=1) + "#first-call")
     notes = {"telefon": "📞 Zadzwoniono do klienta — lead obsłużony (panel nowych leadów)",
              "inne": "✅ Lead obsłużony (panel nowych leadów)"}
     extra = (request.form.get("note") or "").strip()[:1000]

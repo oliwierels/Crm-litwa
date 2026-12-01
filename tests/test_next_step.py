@@ -124,6 +124,35 @@ def test_one_time_cleanup_of_already_won_leads(app):
     assert crm.cleanup_won_tasks_once() is None and len(open_tasks(won)) == 1, "tylko raz"
 
 
+def test_first_call_needs_client_type(app):
+    """„Zadzwoniłem” (pierwszy telefon) odhacza się z typem klienta — po rozmowie wiadomo, kto to; lista ma zaznaczoną
+    podpowiedź CRM. „Obsłużony inaczej”, oferta i mail dalej bez typu (typ nie blokuje niczego innego)."""
+    lead = mk("Typ Przy Telefonie", stage="Nowy", contact_phone="600 100 100", contact_name="Ewa Test")
+    c = client()
+    html = c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
+    assert 'name="client_type" required' in html, "lista typu klienta przy „Zadzwoniłem”"
+    r = c.post(f"/crm/leads/{lead.id}/obsluzony", data={"how": "telefon"})
+    assert r.status_code == 302 and "typ=1" in r.headers["Location"]
+    assert crm.db.session.get(crm.Lead, lead.id).handled_at is None, "bez typu lead nie jest odhaczony"
+    assert "Wybierz typ klienta" in c.get(r.headers["Location"]).get_data(as_text=True)
+    r = c.post(f"/crm/leads/{lead.id}/obsluzony", data={"how": "telefon"}, headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 400 and "typ klienta" in r.get_json()["error"]  # okno alarmu i „Mój dzień”
+    dash = c.get("/crm/").get_data(as_text=True)
+    assert 'class="fc-ct"' in dash and 'class="al-ct"' in dash, "lista typu w „Moim dniu” i w oknie alarmu"
+    r = c.post(f"/crm/leads/{lead.id}/obsluzony", data={"how": "telefon", "client_type": "agencja"},
+               headers={"X-Requested-With": "fetch"})
+    assert r.status_code == 200
+    done = crm.db.session.get(crm.Lead, lead.id)
+    assert done.client_type == "agencja" and done.handled_at is not None
+    typed = mk("Ma Już Typ", stage="Nowy", contact_phone="600 200 200", client_type="prywatna")
+    assert 'name="client_type" required' not in c.get(f"/crm/leads/{typed.id}").get_data(as_text=True)
+    assert c.post(f"/crm/leads/{typed.id}/obsluzony", data={"how": "telefon"},
+                  headers={"X-Requested-With": "fetch"}).status_code == 200, "lead z typem — bez pytania"
+    other = mk("Obsłużony Inaczej", stage="Nowy", contact_phone="600 300 300")
+    assert c.post(f"/crm/leads/{other.id}/obsluzony", data={"how": "inne"},
+                  headers={"X-Requested-With": "fetch"}).status_code == 200, "„Obsłużony inaczej” bez typu"
+
+
 def test_lead_page_asks_for_next_step_and_is_easy_to_close(app):
     """Lead bez zaplanowanego kroku: okno „Ustal następny krok”, które łatwo zamknąć (✕, „Zamknij”, Esc, kliknięcie
     obok) — zamknięte nie wraca przy tym leadzie do końca dnia; zostaje pasek „Ustal teraz”."""
@@ -132,7 +161,8 @@ def test_lead_page_asks_for_next_step_and_is_easy_to_close(app):
     html = c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
     assert "Pierwszy kontakt" in html and 'href="tel:600700800"' in html, "nowy lead: numer na wierzchu"
     assert "Ustal następny krok" not in html, "najpierw pierwszy telefon — okno kroku nie zasłania numeru"
-    assert c.post(f"/crm/leads/{lead.id}/obsluzony", data={"how": "telefon", "note": "chcą wycenę"}).status_code == 302
+    assert c.post(f"/crm/leads/{lead.id}/obsluzony",
+                  data={"how": "telefon", "note": "chcą wycenę", "client_type": "firma"}).status_code == 302
     html = c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
     assert "Pierwszy kontakt" not in html
     assert "Ustal następny krok" in html and f"/crm/leads/{lead.id}/activities/add" in html

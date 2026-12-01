@@ -122,6 +122,10 @@
       <div class="act-right">
         <div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
           <a class="btn btn-secondary btn-sm" style="font-size:11px" href="{{ url_for('crm_lead_detail', lead_id=l.id) }}">Otwórz</a>
+          {% if not l.client_type %}<select class="fc-ct" style="font-size:11px;padding:2px 4px;height:auto" title="Typ klienta — wymagany przy „Zadzwoniłem”">
+            <option value="">Typ klienta…</option>
+            {% for k, v in client_types.items() %}<option value="{{ k }}" {{ 'selected' if k == l.ct_hint }}>{{ v }}</option>{% endfor %}
+          </select>{% endif %}
           <button class="btn btn-primary btn-sm" style="font-size:11px" title="Rozmowa odbyta — lead obsłużony" onclick="fcCalled({{ l.id }}, this)">✅ Zadzwoniłem</button>
         </div>
       </div>
@@ -131,10 +135,16 @@
 </div>
 <script>
 function fcCalled(id, btn) {
-  btn.disabled = true;
   const fd = new FormData(); fd.append('how', 'telefon');
+  const ct = btn.closest('[data-fc]') && btn.closest('[data-fc]').querySelector('.fc-ct');
+  if (ct) {  // po pierwszym telefonie typ klienta jest obowiązkowy
+    if (!ct.value) { ct.focus(); ct.style.outline = '2px solid var(--red)'; return; }
+    fd.append('client_type', ct.value);
+  }
+  btn.disabled = true;
   fetch('/crm/leads/' + id + '/obsluzony', {method: 'POST', body: fd, headers: {'X-Requested-With': 'fetch'}})
-    .then(r => r.json()).then(() => {
+    .then(r => r.json()).then(d => {
+      if (d && d.error) { btn.disabled = false; alert(d.error); return; }
       const row = document.querySelector('[data-fc="' + id + '"]'); if (row) row.remove();
       if (!document.querySelector('[data-fc]')) { const p = document.getElementById('fc-panel'); if (p) p.remove(); }
     }).catch(() => { btn.disabled = false; });

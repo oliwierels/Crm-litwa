@@ -95,6 +95,10 @@
       <div class="al-acts">
         <a class="al-main" href="{{ url_for('crm_lead_detail', lead_id=l.id) }}">Otwórz lead</a>
         {% if l.draft_id %}<a href="{{ url_for('crm_mail_compose', lead=l.id, draft=l.draft_id) }}">✉️ Otwórz szkic (osoba prywatna)</a>{% endif %}
+        {% if not l.client_type %}<select class="al-ct" title="Typ klienta — wymagany przy „Zadzwoniłem”">
+          <option value="">Typ klienta…</option>
+          {% for k, v in client_types.items() %}<option value="{{ k }}" {{ 'selected' if k == l.ct_hint }}>{{ v }}</option>{% endfor %}
+        </select>{% endif %}
         <button type="button" class="al-ok" onclick="alHandled({{ l.id }}, 'telefon', this)">📞 Zadzwoniłem — obsłużony</button>
         <a href="{{ url_for('crm_mail_compose', lead=l.id, auto=1, ai=nocall) }}" {{ 'disabled' if not l.has_email }} title="{{ 'Brak e-maila w leadzie' if not l.has_email }}" {% if not l.has_email %}onclick="return false"{% endif %}>📵 Nie odebrał → mail</a>
         <a href="{{ url_for('crm_mail_compose', lead=l.id, auto=1, ai=ask) }}" {{ 'disabled' if not l.has_email }} {% if not l.has_email %}onclick="return false"{% endif %}>✉️ Mail z prośbą o dane (Claude)</a>
@@ -153,10 +157,18 @@
     if (!document.querySelector('#al-overlay [data-lead], #al-overlay [data-task]')) location.reload();
   }
   window.alHandled = function (id, how, btn) {
-    btn.disabled = true;
     const fd = new FormData(); fd.append('how', how);
+    const ct = btn.closest('[data-lead]') && btn.closest('[data-lead]').querySelector('.al-ct');
+    if (how === 'telefon' && ct) {  // po pierwszym telefonie typ klienta jest obowiązkowy
+      if (!ct.value) { ct.focus(); ct.style.outline = '2px solid var(--red)'; return; }
+      fd.append('client_type', ct.value);
+    }
+    btn.disabled = true;
     fetch('/crm/leads/' + id + '/obsluzony', {method: 'POST', body: fd, headers: {'X-Requested-With': 'fetch'}})
-      .then(r => r.json()).then(() => gone('[data-lead="' + id + '"]')).catch(() => { btn.disabled = false; });
+      .then(r => r.json()).then(d => {
+        if (d && d.error) { btn.disabled = false; alert(d.error); return; }
+        gone('[data-lead="' + id + '"]');
+      }).catch(() => { btn.disabled = false; });
   };
   window.alTask = function (id, action, btn) {
     btn.disabled = true;
