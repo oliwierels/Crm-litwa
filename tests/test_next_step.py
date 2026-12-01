@@ -124,31 +124,34 @@ def test_one_time_cleanup_of_already_won_leads(app):
     assert crm.cleanup_won_tasks_once() is None and len(open_tasks(won)) == 1, "tylko raz"
 
 
-def test_lead_page_never_blocks_for_next_step(app):
-    """Brak zaplanowanego kroku: tylko „brak zadania” i „+ zaplanuj” w nagłówku karty oraz formularz „Dodaj zadanie” —
-    żadnego okna ani paska nad kartą (od 1.12.2026). Telefon i mail zawsze pod ręką."""
+def test_lead_page_asks_for_next_step_and_is_easy_to_close(app):
+    """Lead bez zaplanowanego kroku: okno „Ustal następny krok”, które łatwo zamknąć (✕, „Zamknij”, Esc, kliknięcie
+    obok) — zamknięte nie wraca przy tym leadzie do końca dnia; zostaje pasek „Ustal teraz”."""
     lead = mk("Bez Kroku", stage="Nowy", contact_phone="600 700 800", contact_name="Jan Testowy")
     c = client()
     html = c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
     assert "Pierwszy kontakt" in html and 'href="tel:600700800"' in html, "nowy lead: numer na wierzchu"
+    assert "Ustal następny krok" not in html, "najpierw pierwszy telefon — okno kroku nie zasłania numeru"
     assert c.post(f"/crm/leads/{lead.id}/obsluzony", data={"how": "telefon", "note": "chcą wycenę"}).status_code == 302
-    assert crm.lead_needs_next_step(lead)
     html = c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
     assert "Pierwszy kontakt" not in html
-    assert 'id="ns-gate"' not in html and 'id="ns-bar"' not in html and "Ustal następny krok" not in html
-    assert "brak zadania" in html and 'href="#dodaj-zadanie"' in html and 'id="dodaj-zadanie"' in html
-    assert f"/crm/leads/{lead.id}/activities/add" in html
-    assert 'href="tel:600 700 800"' in html, "przycisk Zadzwoń w nagłówku"
+    assert "Ustal następny krok" in html and f"/crm/leads/{lead.id}/activities/add" in html
+    assert "tel:600700800" in html, "w oknie kroku też numer"
+    assert 'aria-label="Zamknij"' in html and ">Zamknij</button>" in html, "✕ w rogu i przycisk „Zamknij”"
+    assert "if (event.target === this) nsClose()" in html and "e.key === 'Escape'" in html, "kliknięcie obok i Esc"
+    assert f"'ns-closed-{lead.id}'" in html and "localStorage.setItem(NS_KEY, nsToday())" in html, "pamięta do końca dnia"
+    assert 'id="ns-bar"' in html and "Ustal teraz" in html
     due = (date.today() + timedelta(days=2)).isoformat()
     r = c.post(f"/crm/leads/{lead.id}/activities/add",
-               data={"kind": "call", "due_date": due, "notes": "", "assigned_to": "1"})  # opis nie jest wymagany
+               data={"kind": "call", "due_date": due, "notes": "Zadzwonić o termin", "assigned_to": "1"})
     assert r.status_code == 302
     a = open_tasks(lead)[0]
     assert a.kind == "call" and a.created_by is not None and a.due_date.date().isoformat() == due
-    assert not crm.lead_needs_next_step(lead) and "brak zadania" not in c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
+    assert "Ustal następny krok" not in c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
     for other in (mk("Już Wygrany", stage="Wygrany"), mk("Stracony", stage="Stracony"),
                   mk("W Poczekalni", stage="Nowy", clickup_pending=True)):
         assert not crm.lead_needs_next_step(other)
+        assert "Ustal następny krok" not in c.get(f"/crm/leads/{other.id}").get_data(as_text=True)
 
 
 def test_new_leads_to_call_are_urgent_for_everyone(app):

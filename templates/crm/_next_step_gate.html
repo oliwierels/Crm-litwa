@@ -1,0 +1,82 @@
+{# Następny krok: aktywny lead bez otwartego zadania — okno na karcie leada (parts/nastepny_krok.py).
+   Okno łatwo zamknąć (✕, „Zamknij”, Esc, kliknięcie obok). Zamknięte nie wraca przy tym leadzie do końca dnia
+   (na tym komputerze) — zostaje mały pasek „Ustal teraz”, a w nagłówku karty „brak zadania”. #}
+{% if lead_needs_next_step(lead) %}
+<div id="ns-gate" onclick="if (event.target === this) nsClose()"
+     style="position:fixed;inset:0;z-index:9300;background:rgba(15,17,21,.55);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:16px">
+  <form method="POST" action="{{ url_for('crm_add_activity', lead_id=lead.id) }}"
+        style="position:relative;max-width:520px;width:100%;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:20px 22px;box-shadow:0 20px 60px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:10px">
+    <button type="button" onclick="nsClose()" title="Zamknij (Esc)" aria-label="Zamknij"
+            style="position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--panel2);color:var(--text);font-size:16px;line-height:1;cursor:pointer">✕</button>
+    <div style="font-size:17px;font-weight:700;padding-right:40px">➡️ Ustal następny krok</div>
+    <div style="font-size:13px;line-height:1.5;color:var(--muted)">
+      <b style="color:var(--text)">{{ lead.company }}</b> ({{ lead.stage }}) nie ma zaplanowanego kroku. CRM nie dodaje zadań sam —
+      wpisz, co i kiedy dzieje się dalej z tym klientem.
+    </div>
+    {% if lead.contact_phone or lead.emails %}
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:8px 10px;border-radius:8px;background:var(--panel2);font-size:13px">
+      <span style="color:var(--muted)">{{ lead.contact_name or 'Kontakt' }}:</span>
+      {% if lead.contact_phone %}<a href="tel:{{ lead.contact_phone|replace(' ', '')|replace('-', '') }}" style="font-size:16px;font-weight:700;color:var(--accent)">📞 {{ lead.contact_phone }}</a>{% endif %}
+      {% if lead.emails %}<span>✉️ {{ lead.emails|join(', ') }}</span>{% endif %}
+    </div>
+    {% endif %}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <div style="flex:1;min-width:150px">
+        <label>Co</label>
+        <select name="kind" required style="width:100%">
+          {% for k in activity_kinds if k not in ('note', 'decision') %}<option value="{{ k }}">{{ kind_icons.get(k, '') }} {{ kind_labels.get(k, k) }}</option>{% endfor %}
+        </select>
+      </div>
+      <div style="flex:1;min-width:140px">
+        <label>Kiedy</label>
+        <input type="date" name="due_date" required style="width:100%" id="ns-due">
+      </div>
+      <div style="flex:1;min-width:120px">
+        <label>Kto</label>
+        <select name="assigned_to" style="width:100%">
+          {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == user.id }}>{{ u.name }}{{ ' (opiekun)' if u.id == lead.assigned_to }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div>
+      <label>Konkretnie</label>
+      <input type="text" name="notes" required minlength="3" maxlength="500" style="width:100%"
+             placeholder="np. zadzwonić o decyzję po ofercie, wysłać umowę, dopytać o datę wydarzenia">
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn btn-primary" type="submit">Zapisz krok</button>
+      <button class="btn btn-secondary" type="button" onclick="nsClose()"
+              title="Zamyka okno — przy tym leadzie nie wróci do końca dnia">Zamknij</button>
+      <button class="btn btn-ghost" type="button"
+              onclick="nsClose(); var p=document.getElementById('lead-stage-panel'); if(p) p.scrollIntoView({behavior:'smooth'});"
+              title="Gdy lead jest już wygrany albo stracony — zmień etap zamiast planować krok">Lead zamknięty — zmień etap</button>
+    </div>
+  </form>
+</div>
+<div id="ns-bar" class="notice notice-warn" style="display:none;margin:0 0 12px;align-items:center;gap:10px">
+  ➡️ <span><b>{{ lead.company }}</b> nie ma zaplanowanego następnego kroku.</span>
+  <button class="btn btn-primary btn-sm" type="button" style="margin-left:auto" onclick="nsOpen()">Ustal teraz</button>
+</div>
+<script>
+var NS_KEY = 'ns-closed-{{ lead.id }}';
+function nsToday() { var t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }
+function nsShow(open) {
+  var g = document.getElementById('ns-gate'), b = document.getElementById('ns-bar');
+  if (g) g.style.display = open ? 'flex' : 'none';
+  if (b) b.style.display = open ? 'none' : 'flex';
+}
+function nsClose() { nsShow(false); try { localStorage.setItem(NS_KEY, nsToday()); } catch (e) {} }
+function nsOpen() { nsShow(true); try { localStorage.removeItem(NS_KEY); } catch (e) {} }
+document.addEventListener('keydown', function (e) {
+  var g = document.getElementById('ns-gate');
+  if (e.key === 'Escape' && g && g.style.display !== 'none') nsClose();
+});
+(function () {
+  var closed = null;
+  try { closed = localStorage.getItem(NS_KEY); } catch (e) {}
+  if (closed === nsToday()) nsShow(false);  // zamknięte dziś przy tym leadzie — tylko pasek
+  var d = document.getElementById('ns-due');
+  if (d && !d.value) d.value = nsToday();
+})();
+</script>
+{% endif %}
