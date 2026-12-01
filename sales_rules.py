@@ -6,9 +6,9 @@ wysyłce oferty, odhaczaniu zadań i w statystykach — dzięki temu UI, API i M
 
 Decyzje (Krok 2), które tu są zapisane — zmiana = edycja stałych poniżej:
 - powody straty: LOST_REASONS („inne” wymaga komentarza),
-- Wygrany: umowa podpisana ALBO pisemne potwierdzenie mailem + wartość > 0 (data wydarzenia NIE jest
-  wymagana — umowa bywa podpisana, a dokładny dzień klient ustala później); wartość różna od ostatniej wysłanej
-  oferty = ostrzeżenie do potwierdzenia,
+- Wygrany: umowa podpisana ALBO pisemne potwierdzenie mailem ALBO potwierdzenie telefoniczne + wartość > 0
+  (data wydarzenia NIE jest wymagana — umowa bywa podpisana, a dokładny dzień klient ustala później); wartość różna
+  od ostatniej wysłanej oferty = ostrzeżenie do potwierdzenia; umowę można wysłać już przed wygraną (Nowy / Oferta),
 - typ klienta NIE blokuje niczego (od 1.12.2026): ani oferty, ani maila, ani zmiany etapu — CRM tylko podpowiada typ,
 - telefon potwierdzający: następny dzień roboczy po ofercie, dla firm / agencji / partnerów i każdej oferty
   od 10 000 zł (równowartość w EUR po kursie), dzwonimy pn–pt 9:00–17:00,
@@ -43,6 +43,7 @@ CLIENT_TYPES = {
 WIN_CONFIRMATIONS = {
     "umowa": "Umowa podpisana",
     "mail": "Pisemne potwierdzenie mailem",
+    "telefon": "Potwierdzenie telefoniczne",  # od 1.12.2026: klient potwierdził w rozmowie
 }
 OUTCOMES = {
     "odebral": "Odebrał",

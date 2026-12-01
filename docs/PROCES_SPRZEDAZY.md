@@ -51,7 +51,8 @@ Przyjęte według propozycji z briefu. Zmiana decyzji to zmiana stałej w `sales
    - termin zajęty lub brak robota,
    - inne (komentarz obowiązkowy).
 2. **Wygrany:**
-   - umowa podpisana **albo** pisemne potwierdzenie mailem, do wyboru przy zmianie etapu,
+   - umowa podpisana **albo** pisemne potwierdzenie mailem **albo** potwierdzenie telefoniczne (od 1.12.2026), do wyboru przy zmianie etapu,
+   - umowę można wysłać już przed wygraną: przycisk „Wyślij umowę” na karcie leada na Nowy / Oferta (lead zostaje na swoim etapie),
    - do tego wartość > 0; data wydarzenia nie jest wymagana (dzień bywa ustalany po podpisaniu umowy),
    - wartość różna od ostatniej oferty daje ostrzeżenie do potwierdzenia,
    - brak zaliczki bez zmian.
@@ -80,7 +81,7 @@ Przyjęte według propozycji z briefu. Zmiana decyzji to zmiana stałej w `sales
 ## Co zmienia się w codziennej pracy (do wiki)
 
 1. **Stracony = powód.** Przy przeciągnięciu na Stracony CRM pyta o powód, a przy „inne” o komentarz. Bez powodu lead nie zmieni etapu (w MCP też).
-2. **Wygrany = umowa albo pisemne potwierdzenie mailem i kwota.** Bez nich lead nie wejdzie na Wygrany. Data wydarzenia nie jest wymagana — klient może ją ustalić później (na tablicy: „📅 Termin do ustalenia”). Gdy kwota różni się od wysłanej oferty, CRM pyta, czy to na pewno dobrze.
+2. **Wygrany = umowa, pisemne potwierdzenie mailem albo potwierdzenie telefoniczne — i kwota.** Umowę można wysłać wcześniej, z karty leada na Ofercie. Bez nich lead nie wejdzie na Wygrany. Data wydarzenia nie jest wymagana — klient może ją ustalić później (na tablicy: „📅 Termin do ustalenia”). Gdy kwota różni się od wysłanej oferty, CRM pyta, czy to na pewno dobrze.
 3. **Typ klienta — kiedy wiesz.** Firma, osoba prywatna, agencja albo partner. CRM podpowiada typ; bez niego oferta i mail też wychodzą (od 1.12.2026).
 4. **Dzień po ofercie dzwonimy** do firm, agencji i partnerów oraz przy ofertach od 10 000 zł. Zadanie ma 4 pytania: czy dotarła, kiedy decyzja, kto decyduje, z kim nas porównują. Odpowiedzi wpisujemy przy odhaczaniu.
 5. **Każdy telefon, SMS i mail odhaczamy z wynikiem:** odebrał / nie odebrał albo odpisał / bez odpowiedzi. Po 3 nieudanych próbach z rzędu CRM daje zadanie „⚖️ Zdecyduj”: zamykamy jako Stracony (brak kontaktu) albo zmieniamy kanał.

@@ -24,6 +24,13 @@
       <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_mail_compose', lead=lead.id) }}"><i class="bi bi-envelope"></i> Napisz</a>
       <a class="btn btn-secondary btn-sm" href="#oferta-ai" onclick="const t=document.querySelector('#oferta-ai textarea'); if (t) setTimeout(() => t.focus(), 300)"><i class="bi bi-stars"></i> Oferta</a>
       <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_calculator', lead=lead.id) }}" title="Kalkulator: czas na miejscu + dojazd"><i class="bi bi-calculator"></i> Kalkulator</a>
+      {% if early_contract_ok(lead) %}{# umowa przed wygraną — lead zostaje na swoim etapie (parts/journey_widoki.py) #}
+      {% set ej = lead.journey %}
+      {% if ej and ej.contract_status == 'podpisana' %}<span class="chip" title="Umowa podpisana — możesz przenieść leada na Wygrany">✅ Umowa podpisana</span>
+      {% else %}<button type="button" class="btn btn-secondary btn-sm" onclick="openJourneyMail({{ lead.id }}, 'umowa')"
+              title="Umowa przed wygraną — CRM przygotuje maila z umową, sprawdzisz go przed wysłaniem. Lead zostaje na swoim etapie.">
+        <i class="bi bi-file-earmark-text"></i> {{ 'Umowa wysłana — wyślij ponownie' if ej and ej.contract_status == 'wyslana' else 'Wyślij umowę' }}</button>{% endif %}
+      {% endif %}
     </div>
   </div>
 

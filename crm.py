@@ -2896,7 +2896,7 @@ _include("journey_widoki")
 @app.route("/crm/journey/<int:lead_id>/umowa.docx", methods=["POST"])
 def crm_journey_contract_preview(lead_id):
     """Podgląd umowy z polami z okienka (przed wysyłką) — DOCX do pobrania."""
-    j, lead = _journey_or_404(lead_id)
+    j, lead = _journey_or_404(lead_id, early=True)
     allowed = journey_contract_fields(j, lead)
     fields = {k: (request.form.get(k) or "").strip()[:300] for k in allowed}
     if "wykonawca" in allowed and ("wykonawca" not in request.form or fields["wykonawca"] not in journey.CONTRACTORS):
@@ -2910,9 +2910,9 @@ def crm_journey_contract_preview(lead_id):
 
 @app.route("/crm/journey/<int:lead_id>/wyslij", methods=["POST"])
 def crm_journey_send(lead_id):
-    j, lead = _journey_or_404(lead_id)
     f = request.form
     kind = f.get("rodzaj", "")
+    j, lead = _journey_or_404(lead_id, early=kind in EARLY_CONTRACT_KINDS)  # umowa może wyjść przed wygraną
     if kind not in journey.EMAIL_KINDS:
         return jsonify({"error": "nieznany rodzaj maila"}), 400
     recipients, bad = check_recipients(f.get("to"))
@@ -3380,7 +3380,7 @@ ASSISTANT_TOOLS = [
                 "country": {"type": "string", "enum": list(sales_rules.COUNTRIES), "description": "Kraj klienta / wydarzenia (PL, LT, DE, RO…) — panel skuteczności; pusty = podpowiedź z danych"},
                 "lost_reason": {"type": "string", "enum": list(sales_rules.LOST_REASONS), "description": "WYMAGANY przy stage=Stracony: cena, konkurencja (inny dostawca), brak_decyzji, brak_kontaktu, odrzucony (słaby klient), termin (zajęty / brak robota), inne (+ lost_comment)"},
                 "lost_comment": {"type": "string", "description": "Komentarz do powodu straty (wymagany przy lost_reason=inne)"},
-                "win_confirmation": {"type": "string", "enum": list(sales_rules.WIN_CONFIRMATIONS), "description": "WYMAGANE przy stage=Wygrany (chyba że contract_signed): umowa = umowa podpisana, mail = pisemne potwierdzenie mailem. Wygrany wymaga też co najmniej jednego dnia wynajmu (od 2025) i wartości > 0."},
+                "win_confirmation": {"type": "string", "enum": list(sales_rules.WIN_CONFIRMATIONS), "description": "WYMAGANE przy stage=Wygrany (chyba że contract_signed): umowa = umowa podpisana, mail = pisemne potwierdzenie mailem, telefon = klient potwierdził w rozmowie. Wygrany wymaga też co najmniej jednego dnia wynajmu (od 2025) i wartości > 0."},
                 "confirm_warning": {"type": "boolean", "description": "true = sprawdzono kwotę: wartość leada inna niż ostatnia wysłana oferta (ostrzeżenie przy Wygrany)"},
             },
             "required": ["company"],
@@ -3389,7 +3389,7 @@ ASSISTANT_TOOLS = [
     {
         "name": "update_lead",
         "description": "Zmienia istniejącego leada. Podawaj TYLKO pola do zmiany — reszta zostaje bez zmian. event_dates (jeśli podane) ZASTĘPUJE cały zestaw dni wynajmu. "
-                       "Bramki etapów: Stracony wymaga lost_reason; Wygrany wymaga win_confirmation (umowa/mail) i wartości > 0 "
+                       "Bramki etapów: Stracony wymaga lost_reason; Wygrany wymaga win_confirmation (umowa/mail/telefon) i wartości > 0 "
                        "(data wydarzenia może przyjść później). Bez nich zwraca błąd po polsku i nic nie zmienia. Typ klienta niczego nie blokuje.",
         "input_schema": {
             "type": "object",
@@ -3418,7 +3418,7 @@ ASSISTANT_TOOLS = [
                 "country": {"type": "string", "enum": list(sales_rules.COUNTRIES), "description": "Kraj klienta / wydarzenia (PL, LT, DE, RO…) — panel skuteczności; pusty = podpowiedź z danych"},
                 "lost_reason": {"type": "string", "enum": list(sales_rules.LOST_REASONS), "description": "WYMAGANY przy stage=Stracony: cena, konkurencja (inny dostawca), brak_decyzji, brak_kontaktu, odrzucony (słaby klient), termin (zajęty / brak robota), inne (+ lost_comment)"},
                 "lost_comment": {"type": "string", "description": "Komentarz do powodu straty (wymagany przy lost_reason=inne)"},
-                "win_confirmation": {"type": "string", "enum": list(sales_rules.WIN_CONFIRMATIONS), "description": "WYMAGANE przy stage=Wygrany (chyba że contract_signed): umowa = umowa podpisana, mail = pisemne potwierdzenie mailem. Wygrany wymaga też co najmniej jednego dnia wynajmu (od 2025) i wartości > 0."},
+                "win_confirmation": {"type": "string", "enum": list(sales_rules.WIN_CONFIRMATIONS), "description": "WYMAGANE przy stage=Wygrany (chyba że contract_signed): umowa = umowa podpisana, mail = pisemne potwierdzenie mailem, telefon = klient potwierdził w rozmowie. Wygrany wymaga też co najmniej jednego dnia wynajmu (od 2025) i wartości > 0."},
                 "confirm_warning": {"type": "boolean", "description": "true = sprawdzono kwotę: wartość leada inna niż ostatnia wysłana oferta (ostrzeżenie przy Wygrany)"},
             },
             "required": ["lead_id"],

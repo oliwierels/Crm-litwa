@@ -3,9 +3,26 @@
 # nazw crm.py (te same modele, ustawienia i funkcje), więc kolejność i zachowanie są takie jak przed podziałem.
 # Temat: Customer Journey: tablica, potwierdzenie, szkic maila
 
-def _journey_or_404(lead_id):
+# Umowa przed wygraną (od 1.12.2026): z karty leada na Nowy / Oferta można wysłać umowę (i przypomnieć o niej).
+# Lead zostaje na swoim etapie; Customer Journey zapamiętuje wysłaną umowę, ale tablica i automaty (skan poczty,
+# osobowość robota, szukanie bazy wiedzy) biorą leada dopiero po przejściu na Wygrany.
+JOURNEY_EARLY_STAGES = ("Nowy", "Oferta")
+EARLY_CONTRACT_KINDS = ("umowa", "umowa_przypomnienie")
+
+
+def early_contract_ok(lead):
+    """Czy z karty leada można wysłać umowę przed wygraną: aktywny lead, nie w „Z ClickUp”, nie kopia z CRM LT/DE."""
+    return bool(lead is not None and lead.stage in JOURNEY_EARLY_STAGES and not lead.clickup_pending
+                and not is_market_copy(lead))
+
+
+app.jinja_env.globals.update(early_contract_ok=early_contract_ok)
+
+
+def _journey_or_404(lead_id, early=False):
+    """Journey wygranego leada; early=True — także lead przed wygraną (tylko umowa, patrz early_contract_ok)."""
     lead = db.session.get(Lead, lead_id)
-    if not lead or lead.stage not in JOURNEY_STAGES:
+    if not lead or not (lead.stage in JOURNEY_STAGES or (early and early_contract_ok(lead))):
         abort(404)
     return ensure_journey(lead), lead
 
@@ -123,8 +140,8 @@ def _journey_back(lead):
 
 @app.route("/crm/journey/<int:lead_id>/szkic")
 def crm_journey_draft(lead_id):
-    j, lead = _journey_or_404(lead_id)
     kind = request.args.get("rodzaj", "")
+    j, lead = _journey_or_404(lead_id, early=kind in EARLY_CONTRACT_KINDS)
     if kind not in journey.EMAIL_KINDS:
         return jsonify({"error": "nieznany rodzaj maila"}), 400
     return jsonify(journey_draft(j, lead, kind))

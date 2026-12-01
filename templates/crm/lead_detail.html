@@ -769,7 +769,8 @@
     </div>
   </div>
 </div>
-{% if jv %}{{ jr.modal() }}{{ jr.invoice_modal() }}{% endif %}
+{% if jv or early_contract_ok(lead) %}{{ jr.modal() }}{% endif %}{# okno maila z umową — też przed wygraną #}
+{% if jv %}{{ jr.invoice_modal() }}{% endif %}
 {% endblock %}
 
 {% block scripts %}
