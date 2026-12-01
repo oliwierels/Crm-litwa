@@ -26,7 +26,6 @@
 
 {% block content %}
 {% include "crm/_first_call.html" %}
-{% include "crm/_next_step_gate.html" %}
 {% set ki = kind_icons %}
 {% set kl = kind_labels %}
 {% set urg_cls = {'overdue':'u-overdue','today':'u-today','soon':'u-soon','future':'u-future','done':'u-done'} %}
@@ -67,7 +66,7 @@
       <div class="panel-header">🎯 Proces sprzedaży</div>
       <div class="panel-body" style="font-size:12.5px;display:flex;flex-direction:column;gap:6px">
         <form method="post" action="{{ url_for('crm_lead_sales_fields', lead_id=lead.id) }}" style="display:flex;flex-direction:column;gap:6px">
-          <div><label style="margin:0">Typ klienta {% if not lead.client_type %}<span style="color:var(--red)">— wymagany przed ofertą</span>{% endif %}</label>
+          <div><label style="margin:0">Typ klienta</label>
             <select name="client_type" onchange="this.form.submit()">
               <option value="">— wybierz —</option>
               {% for k, v in client_types.items() %}<option value="{{ k }}" {{ 'selected' if lead.client_type == k }}>{{ v }}</option>{% endfor %}

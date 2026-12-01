@@ -617,13 +617,13 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
         ('Z ClickUp', url_for('crm_clickup_inbox'), ep == 'crm_clickup_inbox', clickup_pending_count or 0),
         ('Duplikaty', url_for('crm_duplicates'), ep == 'crm_duplicates', 0),
       ], ep in ['crm_leads', 'crm_lead_detail', 'crm_clickup_uncontacted', 'crm_clickup_inbox', 'crm_duplicates']),
+    ('kalkulator', 'Kalkulator', 'calculator', url_for('crm_calculator'), 0, '', '', [], ep == 'crm_calculator'),
     ('poczta', 'Poczta', 'envelope', url_for('crm_mail'), mail_unseen_count(), 'var(--accent)', 'Nowe maile od klientów (ostatnie 30 dni)', [],
       ep.startswith('crm_mail')),
     ('oferty', 'Oferty', 'file-earmark-text', url_for('crm_offers'), offer_drafts_count or 0, 'var(--yellow)', 'Oferty czekające na sprawdzenie i wysyłkę', [
         ('Oferty', url_for('crm_offers'), ep in ['crm_offers', 'crm_offer_review'], offer_drafts_count or 0),
-        ('Kalkulator', url_for('crm_calculator'), ep == 'crm_calculator', 0),
         ('Audyt ofert', url_for('crm_offer_audit'), ep == 'crm_offer_audit', 0),
-      ], ep in ['crm_offers', 'crm_offer_review', 'crm_calculator', 'crm_offer_audit']),
+      ], ep in ['crm_offers', 'crm_offer_review', 'crm_offer_audit']),
     ('journey', 'Customer Journey', 'signpost-2', url_for('crm_journey'), journey_badge or 0, 'var(--red)',
       'Klienci, przy których trzeba teraz coś zrobić: umowa, przypomnienie, nowy dokument', [], ep.startswith('crm_journey')),
     ('kalendarz', 'Kalendarz', 'calendar3', url_for('crm_calendar'), 0, '', '', [], ep == 'crm_calendar'),
@@ -654,6 +654,7 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
   <div class="quick-new">
     <button type="button" class="btn btn-primary btn-sm" onclick="openQuick()" title="Nowy lead (klawisz N)"><i class="bi bi-plus-lg"></i> Nowy lead</button>
     <button type="button" class="btn btn-secondary btn-sm btn-icon" onclick="openTask()" title="Nowe zadanie — dla siebie albo dla kogoś z zespołu"><i class="bi bi-check2-square"></i></button>
+    <a class="btn btn-secondary btn-sm btn-icon" href="{{ url_for('crm_calculator') }}" title="Kalkulator wyceny"><i class="bi bi-calculator"></i></a>
   </div>
   <nav>
     {% for sid, label, icon, href, count, color, hint, tabs, active in data_sections %}
@@ -845,7 +846,7 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
             </div>
           </div>
           <div>
-            <label>Typ klienta <span style="color:var(--muted);font-size:10px">(wymagany najpóźniej przy wysłaniu oferty)</span></label>
+            <label>Typ klienta <span style="color:var(--muted);font-size:10px">(opcjonalnie)</span></label>
             <select name="client_type">
               <option value="">— wybierz —</option>
               {% for k, v in client_types.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}

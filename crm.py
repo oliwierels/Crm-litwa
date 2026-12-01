@@ -3376,7 +3376,7 @@ ASSISTANT_TOOLS = [
                 "event_dates": {"type": "array", "items": {"type": "string"}, "description": "Konkretne dni wynajmu, format YYYY-MM-DD (mogą być niekolejne)"},
                 "event_locations": {"type": "object", "description": "Opcjonalnie inna lokalizacja na konkretny dzień: {\"YYYY-MM-DD\": \"Miasto\"}", "additionalProperties": {"type": "string"}},
                 "closed_on": {"type": "string", "description": "Data zamknięcia YYYY-MM-DD (kiedy lead faktycznie został wygrany/stracony) — od niej zależy miesiąc w Statystykach. Tylko dla etapu Wygrany/Stracony; podaj, gdy lead trafia do CRM później niż był zamknięty."},
-                "client_type": {"type": "string", "enum": list(sales_rules.CLIENT_TYPES), "description": "Typ klienta: firma (firma/instytucja), prywatna (osoba prywatna), agencja (agencja eventowa), partner (firma robotyczna/partner). Wymagany przed wysłaniem oferty i przy Wygrany."},
+                "client_type": {"type": "string", "enum": list(sales_rules.CLIENT_TYPES), "description": "Typ klienta: firma (firma/instytucja), prywatna (osoba prywatna), agencja (agencja eventowa), partner (firma robotyczna/partner). Opcjonalny — niczego nie blokuje."},
                 "country": {"type": "string", "enum": list(sales_rules.COUNTRIES), "description": "Kraj klienta / wydarzenia (PL, LT, DE, RO…) — panel skuteczności; pusty = podpowiedź z danych"},
                 "lost_reason": {"type": "string", "enum": list(sales_rules.LOST_REASONS), "description": "WYMAGANY przy stage=Stracony: cena, konkurencja (inny dostawca), brak_decyzji, brak_kontaktu, odrzucony (słaby klient), termin (zajęty / brak robota), inne (+ lost_comment)"},
                 "lost_comment": {"type": "string", "description": "Komentarz do powodu straty (wymagany przy lost_reason=inne)"},
@@ -3389,8 +3389,8 @@ ASSISTANT_TOOLS = [
     {
         "name": "update_lead",
         "description": "Zmienia istniejącego leada. Podawaj TYLKO pola do zmiany — reszta zostaje bez zmian. event_dates (jeśli podane) ZASTĘPUJE cały zestaw dni wynajmu. "
-                       "Bramki etapów: Stracony wymaga lost_reason; Wygrany wymaga win_confirmation (umowa/mail), client_type i wartości > 0 (data wydarzenia może przyjść później);"
-                       "Oferta (z Nowy) wymaga client_type. Bez nich zwraca błąd po polsku i nic nie zmienia.",
+                       "Bramki etapów: Stracony wymaga lost_reason; Wygrany wymaga win_confirmation (umowa/mail) i wartości > 0 "
+                       "(data wydarzenia może przyjść później). Bez nich zwraca błąd po polsku i nic nie zmienia. Typ klienta niczego nie blokuje.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -3414,7 +3414,7 @@ ASSISTANT_TOOLS = [
                 "event_dates": {"type": "array", "items": {"type": "string"}},
                 "event_locations": {"type": "object", "additionalProperties": {"type": "string"}},
                 "closed_on": {"type": "string", "description": "Data zamknięcia YYYY-MM-DD (kiedy lead faktycznie został wygrany/stracony) — od niej zależy miesiąc w Statystykach. Tylko dla etapu Wygrany/Stracony; podaj, gdy lead trafia do CRM później niż był zamknięty."},
-                "client_type": {"type": "string", "enum": list(sales_rules.CLIENT_TYPES), "description": "Typ klienta: firma (firma/instytucja), prywatna (osoba prywatna), agencja (agencja eventowa), partner (firma robotyczna/partner). Wymagany przed wysłaniem oferty i przy Wygrany."},
+                "client_type": {"type": "string", "enum": list(sales_rules.CLIENT_TYPES), "description": "Typ klienta: firma (firma/instytucja), prywatna (osoba prywatna), agencja (agencja eventowa), partner (firma robotyczna/partner). Opcjonalny — niczego nie blokuje."},
                 "country": {"type": "string", "enum": list(sales_rules.COUNTRIES), "description": "Kraj klienta / wydarzenia (PL, LT, DE, RO…) — panel skuteczności; pusty = podpowiedź z danych"},
                 "lost_reason": {"type": "string", "enum": list(sales_rules.LOST_REASONS), "description": "WYMAGANY przy stage=Stracony: cena, konkurencja (inny dostawca), brak_decyzji, brak_kontaktu, odrzucony (słaby klient), termin (zajęty / brak robota), inne (+ lost_comment)"},
                 "lost_comment": {"type": "string", "description": "Komentarz do powodu straty (wymagany przy lost_reason=inne)"},
@@ -3794,9 +3794,6 @@ def deliver_offer(offer, actor):
     Zwraca (błąd albo None, ostrzeżenie albo None, lista zmian w leadzie)."""
     if offer.sent_at:
         return "ta oferta została już wysłana", None, []
-    type_err = offer_client_type_error(db.session.get(Lead, offer.lead_id) if offer.lead_id else None)
-    if type_err:
-        return type_err, None, []
     sender = market_sender(USERS_BY_ID.get(offer.sender_id) or actor,
                            lead_market(db.session.get(Lead, offer.lead_id) if offer.lead_id else None))
     err = _smtp_send(offer.to_addr, offer.subject, offer.body, sender["name"],
@@ -5648,13 +5645,8 @@ def send_lt_quote_mail(lead, actor_id=None, force=False, subject=None, body=None
         return "lead nie ma adresu e-mail"
     if get_setting(LT_QUOTE_SENT_KEY.format(lead.id)) and not force:
         return LT_ALREADY_SENT
-    if not lead.client_type:
-        if actor_id is None or fixed:  # automat / poprawka oferty, która już raz poszła — typ z podpowiedzi
-            lead.client_type = client_type_hint(lead)[0]
-        else:
-            type_err = offer_client_type_error(lead)
-            if type_err:
-                return type_err
+    if not lead.client_type and (actor_id is None or fixed):  # automat / poprawka oferty — typ z podpowiedzi
+        lead.client_type = client_type_hint(lead)[0]
     with app.test_request_context(base_url=public_base_url() or "http://localhost"):
         q = lt_quote(lead, remote_budget=2)
     if not lt_quote_auto_ok(q, lead_market(lead)) and not force:
@@ -8051,11 +8043,6 @@ def _mail_send_from_form(boxes, user):
         files.append((journey.safe_filename(up.filename), data, up.mimetype or "application/octet-stream"))
     offer = db.session.get(SentOffer, f.get("offer_id", type=int) or 0)
     if offer and not offer.sent_at:
-        olead_chk = db.session.get(Lead, f.get("lead", type=int) or 0) or (
-            db.session.get(Lead, offer.lead_id) if offer.lead_id else None)
-        type_err = offer_client_type_error(olead_chk)
-        if type_err:
-            return jsonify({"error": type_err}), 400
         files.append((offer.filename, offer.pdf, "application/pdf"))
     headers = {}
     if reply and reply.message_id and not machine:

@@ -20,13 +20,12 @@ def test_lost_requires_reason_and_comment_for_other():
     assert not sr.stage_gate(lead(), "Stracony", {"lost_reason": "cena"})["message"]
 
 
-def test_win_requires_confirmation_value_type_but_not_date():
+def test_win_requires_confirmation_and_value_but_not_type_or_date():
     g = sr.stage_gate(lead(), "Wygrany", {})
-    assert set(g["need"]) == {"win_confirmation", "client_type"}
+    assert g["need"] == ["win_confirmation"]  # typ klienta niczego nie blokuje (od 1.12.2026)
     assert len(g["errors"]) == 1 and "wartości" in g["errors"][0]  # tylko wartość — data nie jest wymagana
-    ok = sr.stage_gate(lead(value_pln=5000, client_type="firma"), "Wygrany", {"win_confirmation": "mail"},
-                       event_dates=[date(2026, 12, 1)])
-    assert not ok["message"]
+    ok = sr.stage_gate(lead(value_pln=5000), "Wygrany", {"win_confirmation": "mail"}, event_dates=[date(2026, 12, 1)])
+    assert not ok["message"], "bez typu klienta też można wygrać"
     no_date = sr.stage_gate(lead(value_pln=5000, client_type="firma"), "Wygrany", {"win_confirmation": "umowa"})
     assert not no_date["message"], "umowa podpisana, dzień do ustalenia później — lead jest wygrany"
 
@@ -50,8 +49,9 @@ def test_win_does_not_need_good_date_and_warns_on_offer_mismatch():
     assert not g["message"]
 
 
-def test_offer_stage_requires_client_type_only_from_new():
-    assert sr.stage_gate(lead(stage="Nowy"), "Oferta", {})["need"] == ["client_type"]
+def test_offer_stage_needs_nothing():
+    """Przejście na Oferta (także z Nowy) bez typu klienta — CRM tylko podpowiada typ, nie blokuje."""
+    assert not sr.stage_gate(lead(stage="Nowy"), "Oferta", {})["message"]
     assert not sr.stage_gate(lead(stage="Nowy", client_type="prywatna"), "Oferta", {})["message"]
     assert not sr.stage_gate(lead(stage="Wygrany"), "Zrealizowany", {})["message"]
 

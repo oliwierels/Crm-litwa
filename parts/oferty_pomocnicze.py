@@ -86,12 +86,3 @@ def offer_value(offer):
 def _not_compose_offer():
     """Szkic oferty z okna pisania maila (czeka na „Wyślij” razem z mailem) — nie pokazujemy go w „Ofertach”."""
     return db.or_(SentOffer.data.is_(None), db.not_(SentOffer.data.like('%"compose": true%')))
-
-
-def offer_client_type_error(lead):
-    """Oferta nie wychodzi bez typu klienta (bramka procesu sprzedaży). Zwraca komunikat albo None."""
-    if lead is None or lead.client_type in sales_rules.CLIENT_TYPES or not sales_rules.gates_enabled(os.environ):
-        return None
-    _key, label, why = client_type_hint(lead)
-    return (f"Najpierw ustaw typ klienta w leadzie „{lead.company}” (podpowiedź: {label} — {why}). "
-            "Bez typu klienta oferta nie wychodzi.")

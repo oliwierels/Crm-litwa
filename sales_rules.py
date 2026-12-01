@@ -6,10 +6,10 @@ wysyłce oferty, odhaczaniu zadań i w statystykach — dzięki temu UI, API i M
 
 Decyzje (Krok 2), które tu są zapisane — zmiana = edycja stałych poniżej:
 - powody straty: LOST_REASONS („inne” wymaga komentarza),
-- Wygrany: umowa podpisana ALBO pisemne potwierdzenie mailem + wartość > 0 + typ klienta (data wydarzenia NIE jest
+- Wygrany: umowa podpisana ALBO pisemne potwierdzenie mailem + wartość > 0 (data wydarzenia NIE jest
   wymagana — umowa bywa podpisana, a dokładny dzień klient ustala później); wartość różna od ostatniej wysłanej
   oferty = ostrzeżenie do potwierdzenia,
-- typ klienta wymagany najpóźniej przy wysłaniu oferty (i przy ręcznym przejściu na Oferta),
+- typ klienta NIE blokuje niczego (od 1.12.2026): ani oferty, ani maila, ani zmiany etapu — CRM tylko podpowiada typ,
 - telefon potwierdzający: następny dzień roboczy po ofercie, dla firm / agencji / partnerów i każdej oferty
   od 10 000 zł (równowartość w EUR po kursie), dzwonimy pn–pt 9:00–17:00,
 - limit prób kontaktu: 3 nieudane (telefon nieodebrany, SMS / mail bez odpowiedzi), u osób prywatnych 2 →
@@ -166,15 +166,14 @@ def gates_enabled(env):
 
 def stage_gate(lead, new_stage, data, *, event_dates=(), last_offer_value=None, contract_signed=False):
     """Sprawdza przejście `lead` na `new_stage`. data = pola z formularza / API / MCP (lost_reason, lost_comment,
-    win_confirmation, client_type, confirm_warning). Zwraca dict:
-      need     — brakujące pola do uzupełnienia w okienku (lost_reason, lost_comment, win_confirmation, client_type),
+    win_confirmation, confirm_warning; typ klienta nie jest wymagany). Zwraca dict:
+      need     — brakujące pola do uzupełnienia w okienku (lost_reason, lost_comment, win_confirmation),
       errors   — braki, których okienko nie załatwi (wartość) — trzeba poprawić leada,
       warnings — ostrzeżenia do potwierdzenia (confirm_warning=1),
       message  — czytelny komunikat po polsku (pusty = można zmieniać)."""
     data = data or {}
     need, errors, warnings = [], [], []
     old = lead.stage
-    client_type = (data.get("client_type") or getattr(lead, "client_type", None) or "").strip()
     if new_stage == "Stracony" and old != "Stracony":
         reason = (data.get("lost_reason") or "").strip()
         if reason not in LOST_REASONS:
@@ -185,8 +184,6 @@ def stage_gate(lead, new_stage, data, *, event_dates=(), last_offer_value=None, 
         conf = (data.get("win_confirmation") or "").strip()
         if conf not in WIN_CONFIRMATIONS and not contract_signed:
             need.append("win_confirmation")
-        if client_type not in CLIENT_TYPES:
-            need.append("client_type")
         # data wydarzenia nie jest wymagana: umowa bywa podpisana, a dokładny dzień klient ustala później
         value = getattr(lead, "value_pln", None)
         if not value or value <= 0:
@@ -195,12 +192,9 @@ def stage_gate(lead, new_stage, data, *, event_dates=(), last_offer_value=None, 
             if not str(data.get("confirm_warning") or "").strip() in ("1", "true", "True", "tak"):
                 warnings.append(f"wartość leada {value:,.0f} różni się od ostatniej wysłanej oferty "
                                 f"{float(last_offer_value):,.0f} — sprawdź kwotę".replace(",", " "))
-    if new_stage == "Oferta" and old == "Nowy" and client_type not in CLIENT_TYPES:
-        need.append("client_type")
     parts = []
     labels = {"lost_reason": "powód straty", "lost_comment": "komentarz do powodu „inne”",
-              "win_confirmation": "potwierdzenie (umowa podpisana albo pisemne potwierdzenie mailem)",
-              "client_type": "typ klienta"}
+              "win_confirmation": "potwierdzenie (umowa podpisana albo pisemne potwierdzenie mailem)"}
     if need:
         parts.append("uzupełnij: " + ", ".join(labels[n] for n in need))
     parts += errors

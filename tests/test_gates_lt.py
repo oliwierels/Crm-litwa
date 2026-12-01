@@ -87,7 +87,8 @@ def test_won_to_realized_and_auto_realize_not_blocked(client):
     assert client.get(f"/crm/leads/{lead.id}").status_code == 200
 
 
-def test_offer_needs_client_type_and_confirm_call(client, monkeypatch):
+def test_offer_goes_out_without_client_type_and_adds_confirm_call(client, monkeypatch):
+    """Typ klienta nie blokuje oferty (od 1.12.2026); oferta od 10 000 zł i tak dostaje telefon potwierdzający."""
     sent = []
 
     def fake_send(to, subject, body, name, attachments=None, sender=None, headers=None, cc=None):
@@ -96,13 +97,10 @@ def test_offer_needs_client_type_and_confirm_call(client, monkeypatch):
     fake_send.last_warning = None
     monkeypatch.setattr(crm, "_smtp_send", fake_send)
     lead = mk("Oferta Firma", stage="Nowy", contact_email="k@firma.pl")
+    assert not lead.client_type
     offer = crm.SentOffer(lead_id=lead.id, filename="o.pdf", pdf=b"%PDF", to_addr="k@firma.pl", subject="Oferta",
                           body="Oferta", price="12 000 zł", sender_id=1)
     crm.db.session.add(offer)
-    crm.db.session.commit()
-    err, _w, _c = crm.deliver_offer(offer, crm.USERS[0])
-    assert err and "typ klienta" in err and not sent
-    lead.client_type = "firma"
     crm.db.session.commit()
     err, _w, changes = crm.deliver_offer(offer, crm.USERS[0])
     crm.db.session.commit()

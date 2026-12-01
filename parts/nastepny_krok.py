@@ -38,8 +38,8 @@ def lead_needs_first_call(lead):
 
 
 def lead_needs_next_step(lead):
-    """Czy na karcie leada trzeba ustalić następny krok: aktywny etap, lead już w CRM (nie w „Z ClickUp”, nie kopia
-    z CRM LT/DE), po pierwszym kontakcie i ani jednego otwartego zadania."""
+    """Czy aktywny lead (już w CRM, nie w „Z ClickUp”, nie kopia z CRM LT/DE, po pierwszym kontakcie) nie ma ani jednego
+    otwartego zadania. Bez okna ani paska (od 1.12.2026) — nagłówek karty pokazuje tylko „brak zadania” i „+ zaplanuj”."""
     try:
         if lead is None or not lead.id or lead.stage not in ACTIVE_STAGES or lead.clickup_pending or is_market_copy(lead):
             return False

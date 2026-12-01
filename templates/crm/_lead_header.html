@@ -23,7 +23,7 @@
       {% if lead.contact_phone %}<a class="btn btn-secondary btn-sm" href="tel:{{ lead.contact_phone }}"><i class="bi bi-telephone"></i> Zadzwoń</a>{% endif %}
       <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_mail_compose', lead=lead.id) }}"><i class="bi bi-envelope"></i> Napisz</a>
       <a class="btn btn-secondary btn-sm" href="#oferta-ai" onclick="const t=document.querySelector('#oferta-ai textarea'); if (t) setTimeout(() => t.focus(), 300)"><i class="bi bi-stars"></i> Oferta</a>
-      <a class="btn btn-ghost btn-sm" href="{{ url_for('crm_calculator', lead=lead.id) }}" title="Policz cenę: czas na miejscu + dojazd"><i class="bi bi-calculator"></i> Wyceń</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_calculator', lead=lead.id) }}" title="Kalkulator: czas na miejscu + dojazd"><i class="bi bi-calculator"></i> Kalkulator</a>
     </div>
   </div>
 
