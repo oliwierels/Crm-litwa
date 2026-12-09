@@ -50,7 +50,28 @@ AIW_BRIEF_TOOL = {
             "pomysly": {"type": "array", "items": {"type": "string"}, "description": "kreatywne podejścia do przetestowania"},
             "artefakty": {"type": "array", "items": {"type": "string"},
                           "description": "artefakty, które pracownik ma prowadzić w CRM (raporty, tabele, grafiki…)"},
-            "raportowanie": {"type": "string", "description": "co i jak często pracownik raportuje"}}}},
+            "raportowanie": {"type": "string", "description": "co i jak często pracownik raportuje"},
+            "zakres": {"type": "string", "description": "Jak duży jest cały zakres (np. ok. 3000 agencji eventowych "
+                                                       "w Polsce), skąd to szacujesz i jak go wyczerpać — „wszystkie” "
+                                                       "znaczy wszystkie, nie pierwsze wyniki"},
+            "zrodla": {"type": "array", "items": {"type": "string"},
+                       "description": "gdzie szukać (katalogi, mapy, rejestry, portale branżowe, targi, LinkedIn…)"},
+            "segment_kreatywny": {"type": "object", "properties": {
+                "udzial": {"type": "string", "description": "ile czasu / wysiłku na eksperymenty, np. 20%"},
+                "eksperymenty": {"type": "array", "items": {"type": "object", "properties": {
+                    "hipoteza": {"type": "string"}, "jak_sprawdzic": {"type": "string"}, "miara": {"type": "string"}},
+                    "required": ["hipoteza", "jak_sprawdzic", "miara"]}}}},
+            "waskie_gardla": {"type": "array", "items": {"type": "object", "properties": {
+                "waskie_gardlo": {"type": "string"}, "rozwiazanie": {"type": "string"}}}},
+            "przygotowanie": {"type": "array", "description": "Co przygotować, żeby pracownik nie utknął: dostępy, "
+                                                              "konektory, skrzynka, dane, decyzje, limity",
+                              "items": {"type": "object", "properties": {
+                                  "co": {"type": "string"}, "dlaczego": {"type": "string"},
+                                  "rodzaj": {"type": "string", "enum": list(AIW_NEED_KINDS)},
+                                  "kto": {"type": "string", "enum": list(AIW_NEED_WHO)},
+                                  "blokuje": {"type": "boolean", "description": "true = bez tego pracownik nie może "
+                                                                                "wysyłać (start czeka)"}},
+                                  "required": ["co", "dlaczego", "rodzaj", "kto", "blokuje"]}}}}},
         "required": ["tytul", "jak_rozumiem", "pytania"]},
 }
 
@@ -79,7 +100,44 @@ def _aiw_brief_system(w):
         "chyba że opis jest naprawdę kompletny. W kolejnych rundach pytaj tylko o to, co nadal blokuje dobry plan. Gdy "
         "masz dość informacji albo polecenie mówi o planie — pytania puste i pełny plan. Nie wymyślaj warunków "
         "handlowych: czego nie wiesz, zapisz jako zasadę ostrożności („nie podawaj X, zapytaj zespół”).\n"
+        "ZAKRES: gdy cel mówi o całym rynku („wszystkie agencje eventowe w Polsce”), zakres to cały rynek — oszacuj "
+        "jego wielkość, wypisz źródła i zaplanuj ciągłe szukanie w tle, równolegle z wysyłką (wysyłkę ogranicza "
+        "dostarczalność, szukania nic). Nigdy nie zakładaj, że pierwsza lista to komplet.\n"
+        "SEGMENT KREATYWNY: zaplanuj eksperymenty (hipoteza, jak sprawdzić, miara) i ile czasu na nie — pracownik ma "
+        "szukać lepszych sposobów, nie tylko powtarzać jeden.\n"
+        "WĄSKIE GARDŁA I PRZYGOTOWANIE: wypisz, co może pracownika zablokować albo spowolnić (skrzynka i jej reputacja "
+        "przy dużym wolumenie, limity wysyłki, zły adres = odbicia, brak danych, dostęp do źródeł i konektorów, decyzje "
+        "handlowe) i co trzeba przygotować PRZED startem — konkretnie, kto to robi (człowiek / CRM / pracownik) i czy "
+        "blokuje wysyłkę. Uwzględnij STAN CRM z wiadomości (skrzynka, dostarczalność domeny, limity). Przy dużym "
+        "wolumenie zimnych maili zalecaj osobną skrzynkę (najlepiej osobną domenę) do outreachu z rozgrzewką, "
+        "SPF/DKIM/DMARC i weryfikację adresów przed wysyłką.\n"
         "Cele mierzalne (liczba + jak mierzyć). Ryzyka z konkretnym sposobem ograniczenia. Pisz po polsku, konkretnie.")
+
+
+def aiw_setup_facts(w, dns=True):
+    """Stan CRM dla opracowania zlecenia: skrzynka, rozgrzewka, limity, dostarczalność domeny nadawcy (DNS — w tle)."""
+    sender = aiw_sender(w)
+    cfg = aiw_cfg(w)
+    login, _pwd = _mailbox_for(sender) if not aiw_own_mailbox_problem(w) else (None, None)
+    lines = [f"Nadawca maili: {sender.get('full_name') or sender['name']} <{sender.get('email') or '?'}>"
+             + (" — WŁASNA skrzynka pracownika" if cfg.get("skrzynka") else " — skrzynka osoby z zespołu (wspólna reputacja)"),
+             f"Hasło SMTP skrzynki w Railway: {'jest' if login else 'BRAK'}",
+             f"Limity: {w.max_per_day} zimnych maili dziennie, {w.hour_from}–{w.hour_to}, odstęp {w.min_gap_min} min; "
+             f"rozgrzewka: {'tak, od ' + str(cfg.get('start')) + ' +' + str(cfg.get('krok')) + '/dzień' if cfg.get('rozgrzewka') else 'nie'}"]
+    for n in aiw_crm_needs(w):
+        lines.append(f"Brak w CRM: {n['co']} ({n['dlaczego']})")
+    if dns:
+        domain = (sender.get("email") or login or "").split("@")[-1].lower()
+        try:
+            rows = [r for r in deliverability_report() if r["domain"] == domain] if domain else []
+        except Exception:
+            rows = []
+        for r in rows:
+            lines.append(f"Dostarczalność {domain}: SPF {'ok' if r['spf'] else 'BRAK'}, DKIM {'ok' if r['dkim'] else 'brak'}, "
+                         f"DMARC {'ok' if r['dmarc'] else 'BRAK'}" + (" — " + " ".join(r["tips"]) if r["tips"] else ""))
+        if domain and not rows:
+            lines.append(f"Dostarczalność {domain}: CRM nie sprawdza tej domeny (sprawdź SPF/DKIM/DMARC ręcznie).")
+    return lines
 
 
 def _aiw_brief_text(w, b, mode):
@@ -87,6 +145,7 @@ def _aiw_brief_text(w, b, mode):
     parts = [f"PRACOWNIK: {w.name}. Stanowisko: {w.role or '—'}. Maile po: {AIW_LANGS.get(w.market, 'polski')}. "
              f"Nadawca i podpis: {sender.get('full_name') or sender['name']}.",
              f"ZASADY OGÓLNE PRACOWNIKA: {w.rules or '—'}",
+             "STAN CRM:\n" + "\n".join(f"- {x}" for x in aiw_setup_facts(w, dns=mode != "start")),
              f"POMYSŁ CZŁOWIEKA:\n{b.idea}"]
     rounds = aiw_json(b.rounds, [])
     for i, r in enumerate(rounds, 1):
@@ -162,8 +221,20 @@ def aiw_approve_brief(b, user):
                                     details=str(c.get("jak_mierzyc") or "").strip()[:4000] or None,
                                     target_count=_aiw_int(c.get("ile"), 1, 1, 100000), success_stage=stage,
                                     deadline=due.date() if due else None))
-    b.status, b.approved_at, b.approved_by, b.updated_at = "zatwierdzone", datetime.utcnow(), user["id"], datetime.utcnow()
-    aiw_log(w, "zlecenie", f"„{b.title}” zatwierdzone przez {user['name']} — pracownik je dostał.")
+    for p in plan.get("przygotowanie") or []:  # przygotowanie z planu Claude'a
+        if isinstance(p, dict) and str(p.get("co") or "").strip():
+            aiw_add_need(w, p["co"], p.get("dlaczego"), kind=p.get("rodzaj") or "inne", who=p.get("kto") or "czlowiek",
+                         blocking=bool(p.get("blokuje")), source="plan", brief_id=b.id)
+    for p in aiw_crm_needs(w):  # braki, które CRM widzi sam
+        aiw_add_need(w, p["co"], p["dlaczego"], kind=p["rodzaj"], who=p["kto"], blocking=p["blokuje"], source="crm",
+                     brief_id=b.id)
+    db.session.flush()
+    blocking = AiWorkerNeed.query.filter_by(brief_id=b.id, status="otwarte", blocking=True).count()
+    b.status = "przygot" if blocking else "zatwierdzone"
+    b.approved_at, b.approved_by, b.updated_at = datetime.utcnow(), user["id"], datetime.utcnow()
+    aiw_log(w, "zlecenie", f"„{b.title}” zatwierdzone przez {user['name']} — "
+                           + (f"przygotowanie: {blocking} blokujących potrzeb; pracownik już szuka i przygotowuje, "
+                              "wysyłka po ich załatwieniu." if blocking else "pracownik je dostał."))
     db.session.commit()
 
 
@@ -235,6 +306,7 @@ def crm_ai_worker(wid):
     log = AiWorkerLog.query.filter_by(worker_id=w.id).order_by(AiWorkerLog.id.desc()).limit(150).all()
     sender = aiw_sender(w)
     login, _pwd = _mailbox_for(sender)
+    login = None if aiw_own_mailbox_problem(w) else login  # własna skrzynka bez hasła — nie udawaj, że działa
     return render_template(
         "crm/pracownik.html", w=w, briefs=briefs, statuses=AIW_BRIEF_STATUSES, goals=goals,
         goal_info={g.id: aiw_goal_info(g) for g in goals}, brief_titles={b.id: b.title or f"Zlecenie {b.id}" for b in briefs},
@@ -246,7 +318,13 @@ def crm_ai_worker(wid):
         artifacts=AiWorkerArtifact.query.filter_by(worker_id=w.id).order_by(AiWorkerArtifact.updated_at.desc()).all(),
         linkedin=AiWorkerLog.query.filter_by(worker_id=w.id, kind="linkedin", done=False)
         .order_by(AiWorkerLog.id.desc()).limit(30).all(),
-        approved=[b for b in briefs if b.status == "zatwierdzone"],
+        approved=[b for b in briefs if b.status in AIW_ACTIVE_BRIEFS],
+        needs=AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte").order_by(
+            AiWorkerNeed.blocking.desc(), AiWorkerNeed.id).all(),
+        needs_done=AiWorkerNeed.query.filter(AiWorkerNeed.worker_id == w.id, AiWorkerNeed.status != "otwarte")
+        .order_by(AiWorkerNeed.resolved_at.desc()).limit(10).all(),
+        need_kinds=AIW_NEED_KINDS, need_who=AIW_NEED_WHO, cfg=aiw_cfg(w), cap=aiw_daily_cap(w),
+        box_key=aiw_mailbox_key(w), owner=aiw_owner(w),
         warm={t.id for t in targets if aiw_warm(t)}, to_local=to_local)
 
 
@@ -267,6 +345,14 @@ def crm_ai_worker_settings(wid):
     w.days_between = _aiw_int(f.get("days_between"), w.days_between, 1, 60)
     w.weekdays_only = f.get("weekdays_only") == "1"
     w.updated_at = datetime.utcnow()
+    box = (f.get("skrzynka") or "").strip().lower()
+    if box and not EMAIL_RE.match(box):
+        db.session.rollback()
+        return redirect(url_for("crm_ai_worker", wid=w.id, msg="Niepoprawny adres skrzynki pracownika."))
+    cfg = aiw_cfg(w)
+    aiw_set_cfg(w, rozgrzewka=f.get("rozgrzewka") == "1", start=_aiw_int(f.get("rozgrzewka_start"), cfg["start"], 1, 200),
+                krok=_aiw_int(f.get("rozgrzewka_krok"), cfg["krok"], 0, 100), skrzynka=box,
+                nadawca=(f.get("nadawca") or "").strip()[:80])
     aiw_log(w, "system", f"Ustawienia zmienione przez {user['name']}")
     db.session.commit()
     return redirect(url_for("crm_ai_worker", wid=w.id, msg="Zapisano ustawienia."))
@@ -372,6 +458,9 @@ def crm_ai_worker_brief(wid, bid):
         feedback=aiw_json(b.feedback, []), statuses=AIW_BRIEF_STATUSES, stage_labels=AIW_STAGE_LABELS,
         stale=b.status == "opracowanie" and b.updated_at and datetime.utcnow() - b.updated_at > AIW_BRIEF_STALE,
         goals=AiWorkerGoal.query.filter_by(brief_id=b.id).order_by(AiWorkerGoal.id).all(), goal_info=aiw_goal_info,
+        needs=AiWorkerNeed.query.filter_by(brief_id=b.id).order_by(AiWorkerNeed.status.desc(),
+                                                                  AiWorkerNeed.blocking.desc(), AiWorkerNeed.id).all(),
+        need_kinds=AIW_NEED_KINDS, need_who=AIW_NEED_WHO,
         ai_on=_ai_client() is not None, max_rounds=AIW_BRIEF_MAX_ROUNDS, to_local=to_local,
         msg=request.args.get("msg"))
 
@@ -435,6 +524,41 @@ def crm_ai_worker_brief_approve(wid, bid):
     return redirect(url_for("crm_ai_worker", wid=w.id, msg=f"Zlecenie „{b.title}” zatwierdzone.") + "#zlecenia")
 
 
+@app.route("/crm/pracownicy/<int:wid>/potrzeba/<int:nid>", methods=["POST"])
+def crm_ai_worker_need(wid, nid):
+    """Człowiek załatwia potrzebę pracownika: zrobione / pomijamy (z odpowiedzią) albo otwiera ją ponownie."""
+    w, user = _aiw_or_404(wid), get_current_user(request)
+    n = db.session.get(AiWorkerNeed, nid)
+    if n is None or n.worker_id != w.id:
+        abort(404)
+    action = request.form.get("action")
+    n.answer = (request.form.get("answer") or "").strip()[:4000] or n.answer
+    if action in ("zrobione", "pominiete"):
+        n.status, n.resolved_at, n.resolved_by = action, datetime.utcnow(), user["id"]
+        aiw_log(w, "potrzeba", f"{'✓ Zrobione' if action == 'zrobione' else '↷ Pomijamy'} ({user['name']}): {n.title}"
+                + (f" — {n.answer}" if n.answer else ""))
+    elif action == "otworz":
+        n.status, n.resolved_at = "otwarte", None
+    aiw_advance_briefs(w)
+    db.session.commit()
+    back = request.form.get("back") or ""
+    if back.isdigit():
+        return redirect(url_for("crm_ai_worker_brief", wid=w.id, bid=int(back)) + "#przygotowanie")
+    return redirect(url_for("crm_ai_worker", wid=w.id) + "#potrzeby")
+
+
+@app.route("/crm/pracownicy/<int:wid>/zlecenie/<int:bid>/start", methods=["POST"])
+def crm_ai_worker_brief_start(wid, bid):
+    """Start mimo otwartych potrzeb (decyzja człowieka) — pracownik może wysyłać."""
+    w, user = _aiw_or_404(wid), get_current_user(request)
+    b = _aiw_brief_or_404(w, bid)
+    if b.status == "przygot":
+        b.status, b.updated_at = "zatwierdzone", datetime.utcnow()
+        aiw_log(w, "zlecenie", f"„{b.title}”: start mimo otwartych potrzeb ({user['name']}).")
+        db.session.commit()
+    return redirect(url_for("crm_ai_worker_brief", wid=w.id, bid=b.id))
+
+
 @app.route("/crm/pracownicy/<int:wid>/zlecenie/<int:bid>/zakoncz", methods=["POST"])
 def crm_ai_worker_brief_finish(wid, bid):
     w, user = _aiw_or_404(wid), get_current_user(request)
@@ -443,6 +567,8 @@ def crm_ai_worker_brief_finish(wid, bid):
         b.status, b.updated_at = "zakonczone", datetime.utcnow()
         for g in AiWorkerGoal.query.filter_by(brief_id=b.id, status="aktywny").all():
             g.status, g.done_at = "zakonczony", datetime.utcnow()
+        for n in AiWorkerNeed.query.filter_by(brief_id=b.id, status="otwarte").all():
+            n.status, n.resolved_at, n.resolved_by, n.answer = "pominiete", datetime.utcnow(), user["id"], "zlecenie zakończone"
         aiw_log(w, "zlecenie", f"„{b.title or b.id}” zakończone przez {user['name']}")
         db.session.commit()
     return redirect(url_for("crm_ai_worker", wid=w.id) + "#zlecenia")

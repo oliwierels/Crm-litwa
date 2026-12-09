@@ -30,16 +30,25 @@
 .zl-bar span { display: block; height: 100%; background: var(--accent); }
 .aw-mic.rec { color: var(--red); border-color: var(--red); }
 .aw-msg { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; background: var(--accent-soft); border: 1px solid var(--border); }
+.aw-need { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.aw-need:last-child { border-bottom: 0; }
+.aw-need.done { opacity: .7; }
+.aw-need-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.aw-need-h .t { font-weight: 600; flex: 1; min-width: 200px; }
+.aw-need-tag { font-size: 11px; color: var(--muted); }
+.aw-need-w { font-size: 12.5px; color: var(--muted); margin: 3px 0 0 24px; line-height: 1.5; white-space: pre-wrap; }
+.aw-need-f { display: flex; gap: 6px; margin: 6px 0 0 24px; flex-wrap: wrap; }
+.aw-need-f input[type=text] { flex: 1; min-width: 220px; }
 </style>
 {% endblock %}
 
 {% block content %}
-{% set order = ['szkic', 'pytania', 'gotowe', 'zatwierdzone'] %}
+{% set order = ['szkic', 'pytania', 'gotowe', 'przygot', 'zatwierdzone'] %}
 {% set cur = 'pytania' if b.status == 'opracowanie' and rounds and not plan else ('gotowe' if b.status == 'opracowanie' and plan else ('szkic' if b.status == 'opracowanie' else ('zatwierdzone' if b.status == 'zakonczone' else b.status))) %}
 <div class="zl">
   {% if msg %}<div class="aw-msg">{{ msg }}</div>{% endif %}
   <div class="zl-steps">
-    {% for s, label in [("szkic", "1. Pomysł"), ("pytania", "2. Pytania Claude'a"), ("gotowe", "3. Plan"), ("zatwierdzone", "4. W realizacji")] %}
+    {% for s, label in [("szkic", "1. Pomysł"), ("pytania", "2. Pytania Claude'a"), ("gotowe", "3. Plan"), ("przygot", "4. Przygotowanie"), ("zatwierdzone", "5. W realizacji")] %}
     <span class="{{ 'on' if s == cur else ('done' if order.index(s) < order.index(cur)) }}">{{ label }}</span>
     {% endfor %}
     {% if b.status == 'zakonczone' %}<span>Zakończone</span>{% endif %}
@@ -159,7 +168,28 @@
       {% endfor %}
       {% endif %}
 
+      {% if plan.zakres or plan.zrodla %}
+      <div class="zl-sub">Zakres i źródła</div>
+      {% if plan.zakres %}<div class="zl-pre">{{ plan.zakres }}</div>{% endif %}
+      {% if plan.zrodla %}<ul>{% for r in plan.zrodla %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      {% endif %}
       {% if plan.zasady %}<div class="zl-sub">Zasady całego zlecenia</div><ul>{% for r in plan.zasady %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      {% if plan.waskie_gardla %}
+      <div class="zl-sub">Wąskie gardła i jak je obchodzimy</div>
+      <table class="zl-tbl">{% for r in plan.waskie_gardla %}<tr><td style="width:40%">🚧 {{ r.waskie_gardlo }}</td><td>{{ r.rozwiazanie }}</td></tr>{% endfor %}</table>
+      {% endif %}
+      {% if plan.segment_kreatywny and (plan.segment_kreatywny.eksperymenty or plan.segment_kreatywny.udzial) %}
+      <div class="zl-sub">Segment kreatywny{% if plan.segment_kreatywny.udzial %} — {{ plan.segment_kreatywny.udzial }}{% endif %}</div>
+      {% if plan.segment_kreatywny.eksperymenty %}
+      <table class="zl-tbl"><tr><th>🧪 Hipoteza</th><th>Jak sprawdzić</th><th>Miara</th></tr>
+        {% for e in plan.segment_kreatywny.eksperymenty %}<tr><td>{{ e.hipoteza }}</td><td>{{ e.jak_sprawdzic }}</td><td>{{ e.miara }}</td></tr>{% endfor %}
+      </table>
+      {% endif %}
+      {% endif %}
+      {% if plan.przygotowanie and not needs %}
+      <div class="zl-sub">Przygotowanie przed startem (po zatwierdzeniu trafi do listy do odhaczenia)</div>
+      <ul>{% for p in plan.przygotowanie %}<li>{{ '⛔ ' if p.blokuje }}{{ p.co }} <span class="zl-hint">— {{ p.dlaczego }} ({{ need_who.get(p.kto, p.kto) }})</span></li>{% endfor %}</ul>
+      {% endif %}
       {% if plan.ryzyka %}
       <div class="zl-sub">Ryzyka i jak je ograniczamy</div>
       <table class="zl-tbl">{% for r in plan.ryzyka %}<tr><td style="width:40%">⚠ {{ r.ryzyko }}</td><td>{{ r.jak_ograniczamy }}</td></tr>{% endfor %}</table>
@@ -188,9 +218,28 @@
       {% if feedback %}<div class="zl-hint" style="margin-top:10px">Wcześniejsze uwagi: {{ feedback|join(' · ') }}</div>{% endif %}
     </div>
   </div>
-  {% elif b.status == 'zatwierdzone' %}
+  {% endif %}
+
+  {% if needs %}
+  <div class="panel" id="przygotowanie">
+    <div class="panel-header"><i class="bi bi-tools"></i> Przygotowanie — dostępy, konektory, skrzynka, decyzje</div>
+    <div class="panel-body">
+      {% if b.status == 'przygot' %}
+      <div class="zl-hint" style="margin-bottom:8px">⛔ = blokuje wysyłkę. Do czasu załatwienia pracownik już szuka i przygotowuje, ale nie wysyła. Po odhaczeniu wszystkich ⛔ zlecenie rusza samo.</div>
+      {% endif %}
+      {% for n in needs %}{% set back = b.id %}{% include "crm/_aiw_potrzeba.html" %}{% endfor %}
+      {% if b.status == 'przygot' %}
+      <form method="post" action="{{ url_for('crm_ai_worker_brief_start', wid=w.id, bid=b.id) }}" style="margin-top:12px" onsubmit="return confirm('Wystartować mimo otwartych potrzeb? Pracownik zacznie wysyłać.')">
+        <button class="btn btn-secondary btn-sm" type="submit">▶ Start mimo braków</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if b.status in ('zatwierdzone', 'przygot') %}
   <div class="zl-row">
-    <span class="zl-hint">Zatwierdzone {{ to_local(b.approved_at).strftime('%d.%m.%Y %H:%M') if b.approved_at else '' }} — {{ w.name }} pracuje według tego planu.</span>
+    <span class="zl-hint">Zatwierdzone {{ to_local(b.approved_at).strftime('%d.%m.%Y %H:%M') if b.approved_at else '' }} — {{ w.name }} {{ 'szuka i przygotowuje według tego planu; wysyłka po załatwieniu ⛔.' if b.status == 'przygot' else 'pracuje według tego planu.' }}</span>
     <form method="post" action="{{ url_for('crm_ai_worker_brief_finish', wid=w.id, bid=b.id) }}" onsubmit="return confirm('Zakończyć zlecenie? Pracownik przestanie nad nim pracować.')">
       <button class="btn btn-ghost btn-sm" type="submit">⏹ Zakończ zlecenie</button>
     </form>

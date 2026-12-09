@@ -46,7 +46,7 @@ def sent(monkeypatch, checker):
 
     def fake_send(to, subject, body, sender_name, **kw):
         out.append({"to": to, "subject": subject, "body": body, "headers": kw.get("headers") or {},
-                    "attachments": kw.get("attachments") or []})
+                    "attachments": kw.get("attachments") or [], "sender": kw.get("sender") or {}})
         crm._smtp_send.last_msgid = f"<m{len(out)}@test>"
         return None
 
@@ -296,7 +296,18 @@ def test_brief_questions_plan_revise_approve(app, monkeypatch):
         "zadania": [{"tytul": "Znajdź agencje", "opis": "50 agencji z Polski", "umiejetnosci": "Szukaj w Google Maps",
                      "zasady": ["Tylko prawdziwe adresy"], "rezultat": "lista w CRM"}],
         "zasady": ["Rabat najwyżej 10%"], "ryzyka": [{"ryzyko": "Spam", "jak_ograniczamy": "15 maili dziennie"}],
-        "pomysly": ["Mail z GIF-em robota"], "artefakty": ["Tabela obiekcji"]}
+        "pomysly": ["Mail z GIF-em robota"], "artefakty": ["Tabela obiekcji"],
+        "zakres": "Ok. 3000 agencji eventowych w Polsce — szukamy do wyczerpania źródeł.",
+        "zrodla": ["Katalogi branżowe", "Mapy"],
+        "segment_kreatywny": {"udzial": "20% czasu", "eksperymenty": [
+            {"hipoteza": "Temat z nazwą ich eventu zwiększa odpowiedzi", "jak_sprawdzic": "A/B na 40 mailach",
+             "miara": "% odpowiedzi"}]},
+        "waskie_gardla": [{"waskie_gardlo": "Reputacja skrzynki zespołu", "rozwiazanie": "Osobna skrzynka z rozgrzewką"}],
+        "przygotowanie": [
+            {"co": "Osobna skrzynka do outreachu", "dlaczego": "Reputacja skrzynek zespołu", "rodzaj": "skrzynka",
+             "kto": "czlowiek", "blokuje": True},
+            {"co": "Dostęp do płatnej bazy agencji", "dlaczego": "Szybsze szukanie", "rodzaj": "dane",
+             "kto": "czlowiek", "blokuje": False}]}
 
     def fake_tool(model, system, text, tool, max_tokens=4096):
         calls.append(text)
@@ -312,7 +323,11 @@ def test_brief_questions_plan_revise_approve(app, monkeypatch):
     monkeypatch.setattr(crm, "_ai_client", lambda: object())
     monkeypatch.setattr(crm, "_ai_forced_tool", fake_tool)
     monkeypatch.setattr(crm, "_start_job", lambda kind, fn, *a: (fn(*a), "job-test")[1])
-    w, _g = worker(approved=False, status="wstrzymany", name="Briefowy")
+    monkeypatch.setattr(crm, "deliverability_report", lambda: [  # bez internetu: domena nadawcy bez DMARC
+        {"domain": crm.USERS[0]["email"].split("@")[-1], "spf": ["v=spf1 ~all"], "dkim": ["default"], "dmarc": [],
+         "mx": [], "tips": ["Brak DMARC: dodaj rekord TXT."], "ok": False}])
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: WORK_TIME)
+    w, _g = worker(approved=False, status="pracuje", name="Briefowy")
     c = crm.app.test_client()
     r = c.post(f"/crm/pracownicy/{w.id}/zlecenie", data={"idea": "Napisz do 50 agencji, 10 zainteresowanych umową ramową."})
     b = crm.AiWorkerBrief.query.filter_by(worker_id=w.id).order_by(crm.AiWorkerBrief.id.desc()).first()
@@ -325,14 +340,35 @@ def test_brief_questions_plan_revise_approve(app, monkeypatch):
     assert "Jaki rabat dla agencji?" in page and "Chodzi o stałą współpracę" in page
     c.post(url, data={"mode": "answers", "odp_0": "Najwyżej 10%", "odp_1": "Cała Polska"})
     assert "Najwyżej 10%" in calls[1] and "Cała Polska" in calls[1], "Claude dostaje odpowiedzi"
+    assert "STAN CRM" in calls[1] and "DMARC BRAK" in calls[1], "Claude widzi stan skrzynki i dostarczalności"
     assert b.status == "gotowe"
     page = c.get(f"/crm/pracownicy/{w.id}/zlecenie/{b.id}").get_data(as_text=True)
     assert "Szukaj w Google Maps" in page and "Zatwierdź i przekaż" in page and "Mail z GIF-em robota" in page
+    for text in ("Ok. 3000 agencji", "Segment kreatywny", "Temat z nazwą ich eventu", "Reputacja skrzynki zespołu",
+                 "Osobna skrzynka do outreachu"):
+        assert text in page, text
     assert c.post(url, data={"mode": "revise", "feedback": ""}).status_code == 400
     c.post(url, data={"mode": "revise", "feedback": "rabat 5%"})
     assert "rabat 5%" in calls[2] and "Rabat najwyżej 5%" in b.plan and b.status == "gotowe"
     assert c.post(f"/crm/pracownicy/{w.id}/zlecenie/{b.id}/zatwierdz").status_code == 302
-    assert b.status == "zatwierdzone"
+    # przygotowanie: potrzeby z planu + braki z kontroli CRM (skrzynka nadawcy bez hasła SMTP)
+    assert b.status == "przygot"
+    needs = crm.AiWorkerNeed.query.filter_by(brief_id=b.id).all()
+    by = {n.title: n for n in needs}
+    assert by["Osobna skrzynka do outreachu"].blocking and not by["Dostęp do płatnej bazy agencji"].blocking
+    assert any(n.source == "crm" and "SMTP" in n.title for n in needs)
+    brief = crm.aiw_brief(w)
+    assert not brief["mozna_wysylac_teraz"] and "przygotowanie" in brief["dlaczego_nie"]
+    assert [z for z in brief["zlecenia"] if z["id"] == b.id], "pracownik już widzi zlecenie i może szukać"
+    assert len(brief["potrzeby"]["otwarte"]) == len(needs)
+    t = target(w, "przyg@agencja-test.pl")
+    assert "przygotowanie" in crm.aiw_send_mail(w, t, "Dzień dobry", "Treść")["error"]
+    assert "Przygotowanie" in c.get(f"/crm/pracownicy/{w.id}/zlecenie/{b.id}").get_data(as_text=True)
+    for n in needs:
+        if n.blocking:
+            c.post(f"/crm/pracownicy/{w.id}/potrzeba/{n.id}", data={"action": "zrobione", "answer": "gotowe", "back": b.id})
+    assert b.status == "zatwierdzone", "po odhaczeniu blokujących potrzeb zlecenie rusza samo"
+    assert crm.aiw_brief(w)["potrzeby"]["zalatwione_ostatnio"][0]["odpowiedz"] == "gotowe"
     goals = {g.title: g for g in crm.AiWorkerGoal.query.filter_by(brief_id=b.id)}
     assert goals["10 agencji zainteresowanych"].success_stage == "zainteresowana"
     assert goals["10 agencji zainteresowanych"].deadline.isoformat() == "2027-01-29"
@@ -344,6 +380,54 @@ def test_brief_questions_plan_revise_approve(app, monkeypatch):
     assert c.post(url, data={"mode": "start"}).status_code == 400, "zatwierdzonego nie opracowuje się od nowa"
     c.post(f"/crm/pracownicy/{w.id}/zlecenie/{b.id}/zakoncz")
     assert b.status == "zakonczone" and all(g.status == "zakonczony" for g in goals.values())
+    assert not crm.AiWorkerNeed.query.filter_by(brief_id=b.id, status="otwarte").count(), "zakończone — potrzeby zamknięte"
+
+
+def test_warmup_bounces_needs_and_own_mailbox(app, sent, monkeypatch):
+    w, _g = worker(max_per_day=15, min_gap_min=1)
+    assert crm.aiw_daily_cap(w) == 8, "rozgrzewka: pierwszego dnia 8"
+    crm.db.session.add(crm.AiWorkerLog(worker_id=w.id, kind="mail_out", cold=True, text="x",
+                                       created_at=datetime.utcnow() - timedelta(days=1)))
+    crm.db.session.commit()
+    assert crm.aiw_daily_cap(w) == 12, "po dniu wysyłki +4"
+    crm.aiw_set_cfg(w, rozgrzewka=False)
+    assert crm.aiw_daily_cap(w) == 15
+    # odbicia: zwrotka serwera z adresem firmy → „zły adres”; 5 odbić i ≥ 8% → pracownik sam się wstrzymuje
+    ts = [target(w, f"zly{i}@agencja-test.pl") for i in range(5)]
+    for t in ts:
+        w.last_sent_at = datetime.utcnow() - timedelta(minutes=5)
+        assert crm.aiw_send_mail(w, t, "Dzień dobry", "Treść")["ok"]
+    for t in ts:
+        crm.db.session.add(crm.MailMessage(mailbox="test", folder="in", from_addr="mailer-daemon@poczta.example",
+                                           subject="Undelivered Mail Returned to Sender", date=datetime.utcnow(),
+                                           body_text=f"Delivery to {t.email} failed: user unknown"))
+    crm.db.session.commit()
+    assert crm.aiw_scan_bounces(w) == 5
+    assert all(t.stage == "zly_adres" for t in ts) and w.status == "wstrzymany"
+    assert crm.AiWorkerNeed.query.filter_by(worker_id=w.id, source="crm", status="otwarte").count() == 1
+    assert crm.aiw_scan_bounces(w) == 0, "ta sama zwrotka nie liczy się dwa razy"
+    # prośba pracownika (wąskie gardło) → widać w CRM i w menu; odpowiedź wraca do pracownika
+    w.status = "pracuje"
+    crm.db.session.commit()
+    out = crm.aiw_tool(w, "zglos_potrzebe", {"co": "Dostęp do katalogu agencji", "dlaczego": "Google daje 200 wyników",
+                                             "rodzaj": "dane", "blokuje": False})
+    assert out["ok"] and crm.aiw_nav_badge()["count"] >= 2
+    again = crm.aiw_tool(w, "zglos_potrzebe", {"co": "Dostęp do katalogu agencji", "dlaczego": "x"})
+    assert again["potrzeba"]["id"] == out["potrzeba"]["id"], "bez duplikatów"
+    page = crm.app.test_client().get(f"/crm/pracownicy/{w.id}").get_data(as_text=True)
+    assert "Dostęp do katalogu agencji" in page and "prośba pracownika" in page
+    crm.app.test_client().post(f"/crm/pracownicy/{w.id}/potrzeba/{out['potrzeba']['id']}",
+                               data={"action": "zrobione", "answer": "Login w notatce zlecenia"})
+    done = crm.aiw_brief(w)["potrzeby"]["zalatwione_ostatnio"]
+    assert any(n["odpowiedz"] == "Login w notatce zlecenia" for n in done)
+    # własna skrzynka pracownika: bez hasła nic nie wychodzi (żadnego cichego wysyłania ze wspólnej skrzynki)
+    crm.aiw_set_cfg(w, skrzynka="outreach@outreach-test.pl", nadawca="Zespół 33Bots")
+    t = target(w, "wlasna@agencja-test.pl")
+    w.last_sent_at = datetime.utcnow() - timedelta(minutes=5)
+    assert "SMTP_PASS_PRACOWNIK" in crm.aiw_send_mail(w, t, "Dzień dobry", "Treść")["error"]
+    monkeypatch.setenv(f"SMTP_PASS_PRACOWNIK{w.id}", "haslo")
+    assert crm.aiw_send_mail(w, t, "Dzień dobry", "Treść")["ok"]
+    assert sent[-1]["sender"]["email"] == "outreach@outreach-test.pl" and sent[-1]["sender"]["full_name"] == "Zespół 33Bots"
 
 
 def test_mcp_endpoint_only_worker_tools(app, sent, monkeypatch):
@@ -464,3 +548,16 @@ def test_pages_and_assistant_tool(app, monkeypatch):
     assert any(p["nazwa"] == "Ania" for p in data["pracownicy"]) and "weryfikator_7_dni" in data
     one = json.loads(crm._assistant_execute("ai_workers", {"worker_id": w.id}, crm.USERS[0])[0])
     assert one["status"] == "wstrzymany" and "raporty" in one and "artefakty_lista" in one
+
+
+def test_values_fit_columns():
+    """Statusy, rodzaje i etapy mieszczą się w kolumnach (Postgres ucina z błędem; tabele już są na produkcji LT)."""
+    cols = {"brief": crm.AiWorkerBrief.status.type.length, "log": crm.AiWorkerLog.kind.type.length,
+            "need_kind": crm.AiWorkerNeed.kind.type.length, "need_who": crm.AiWorkerNeed.who.type.length,
+            "stage": crm.AiWorkerTarget.stage.type.length, "need_status": crm.AiWorkerNeed.status.type.length}
+    assert all(len(k) <= cols["brief"] for k in crm.AIW_BRIEF_STATUSES)
+    assert all(len(k) <= cols["log"] for k in crm.AIW_LOG_ICONS)
+    assert all(len(k) <= cols["need_kind"] for k in crm.AIW_NEED_KINDS)
+    assert all(len(k) <= cols["need_who"] for k in crm.AIW_NEED_WHO)
+    assert all(len(k) <= cols["stage"] for k, _ in crm.AIW_STAGES)
+    assert all(len(k) <= cols["need_status"] for k in ("otwarte", "zrobione", "pominiete"))

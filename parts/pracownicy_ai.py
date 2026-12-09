@@ -27,19 +27,34 @@ import binascii as _aiw_binascii
 
 AIW_STAGES = [("nowa", "Nowa"), ("napisano", "Napisano"), ("odpowiedz", "Odpowiedź"),
               ("zainteresowana", "Zainteresowana"), ("oferta", "Oferta"), ("umowa", "Umowa"),
-              ("odmowa", "Odmowa"), ("nie_kontaktowac", "Nie kontaktować")]
+              ("odmowa", "Odmowa"), ("nie_kontaktowac", "Nie kontaktować"), ("zly_adres", "Zły adres")]
 AIW_STAGE_LABELS = dict(AIW_STAGES)
 AIW_PROGRESS = ["nowa", "napisano", "odpowiedz", "zainteresowana", "oferta", "umowa"]  # kolejność postępu
-AIW_STOP_STAGES = ("odmowa", "nie_kontaktowac")
+AIW_STOP_STAGES = ("odmowa", "nie_kontaktowac", "zly_adres")
 AIW_LOG_ICONS = {"mail_out": "📤", "mail_in": "📥", "etap": "🔀", "notatka": "📝", "raport": "📊", "linkedin": "💼",
                  "blokada": "⛔", "system": "⚙️", "oferta": "📄", "firma": "🏢", "cel": "🎯", "korekta": "✏️",
-                 "artefakt": "🗂️", "zlecenie": "📋", "wycena": "🧮", "postep": "📈"}
-AIW_AGENT_KINDS = ("notatka", "raport", "linkedin")  # wpisy, które agent może dodać sam (zapisz_wpis)
+                 "artefakt": "🗂️", "zlecenie": "📋", "wycena": "🧮", "postep": "📈", "potrzeba": "🙋",
+                 "eksperyment": "🧪", "odbicie": "↩️"}
+AIW_AGENT_KINDS = ("notatka", "raport", "linkedin", "eksperyment")  # wpisy, które agent może dodać sam (zapisz_wpis)
 AIW_LANGS = {"pl": "polski", "lt": "litewski", "de": "niemiecki"}
 AIW_BRIEF_STATUSES = {"szkic": "Szkic", "opracowanie": "Claude opracowuje…", "pytania": "Pytania od Claude'a",
-                      "gotowe": "Plan do zatwierdzenia", "zatwierdzone": "W realizacji", "zakonczone": "Zakończone"}
+                      "gotowe": "Plan do zatwierdzenia", "przygot": "Przygotowanie przed startem",
+                      "zatwierdzone": "W realizacji", "zakonczone": "Zakończone"}
+AIW_ACTIVE_BRIEFS = ("przygot", "zatwierdzone")  # pracownik już nad nimi pracuje (wysyła tylko „zatwierdzone”)
+AIW_NEED_KINDS = {"dostep": "Dostęp", "konektor": "Konektor / narzędzie", "skrzynka": "Skrzynka / domena",
+                  "dane": "Dane", "decyzja": "Decyzja", "limit": "Limit", "inne": "Inne"}
+AIW_NEED_WHO = {"czlowiek": "Człowiek", "crm": "CRM / ustawienie", "pracownik": "Pracownik"}
 AIW_SEED_KEY = "ai_workers_seeded"
-AIW_MAX_TARGETS_PER_CALL = 50
+AIW_CFG_KEY = "ai_worker_cfg:{}"
+AIW_BOUNCE_KEY = "ai_worker_bounce_seen:{}"
+AIW_CFG_DEFAULTS = {"rozgrzewka": True, "start": 8, "krok": 4, "skrzynka": "", "nadawca": ""}
+# odbicia (zły adres): po 5 odbiciach w 7 dniach i ≥ 8% wysłanych pracownik sam się wstrzymuje (reputacja skrzynki)
+AIW_BOUNCE_PAUSE_MIN, AIW_BOUNCE_PAUSE_RATE = 5, 0.08
+_AIW_BOUNCE_FROM = re.compile(r"^(mailer-daemon|mailerdaemon|mail-daemon|postmaster)@", re.I)
+_AIW_BOUNCE_SUBJECT = re.compile(r"undeliver|delivery status notification|returned mail|mail delivery (failed|subsystem)"
+                                 r"|niedostarcz|nie został dostarczony|nicht zustellbar|unzustellbar", re.I)
+_AIW_EMAILS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+AIW_MAX_TARGETS_PER_CALL = 200
 AIW_MAX_BODY = 8000
 AIW_MAX_ARTIFACT_TEXT = 400_000
 AIW_MAX_ARTIFACT_BYTES = 5 * 1024 * 1024
@@ -172,6 +187,26 @@ class AiWorkerArtifact(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
+class AiWorkerNeed(db.Model):
+    """Potrzeba pracownika: co przygotować przed startem zlecenia (z planu Claude'a i z kontroli CRM) albo o co pracownik
+    sam prosi w trakcie pracy (zglos_potrzebe) — dostęp, konektor, skrzynka, dane, decyzja. Ludzie odhaczają w CRM."""
+    __tablename__ = "ai_worker_needs"
+    id = db.Column(db.Integer, primary_key=True)
+    worker_id = db.Column(db.Integer, db.ForeignKey("ai_workers.id"), nullable=False, index=True)
+    brief_id = db.Column(db.Integer)
+    source = db.Column(db.String(10), nullable=False, default="agent")  # plan | crm | agent
+    kind = db.Column(db.String(12), default="inne")  # AIW_NEED_KINDS
+    who = db.Column(db.String(10), default="czlowiek")  # AIW_NEED_WHO
+    title = db.Column(db.String(300), nullable=False)
+    why = db.Column(db.Text)
+    blocking = db.Column(db.Boolean, default=False)  # blokuje start zlecenia (wysyłkę)
+    status = db.Column(db.String(12), nullable=False, default="otwarte")  # otwarte | zrobione | pominiete
+    answer = db.Column(db.Text)  # odpowiedź człowieka (pracownik ją widzi)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    resolved_at = db.Column(db.DateTime)
+    resolved_by = db.Column(db.Integer)
+
+
 PUBLIC_ENDPOINTS.add("mcp_ai_worker")  # konektor pracownika ma własny sekret (nagłówek), nie hasło CRM
 _MARKET_FREE_ENDPOINTS.add("mcp_ai_worker")
 
@@ -186,13 +221,127 @@ def aiw_json(text, default):
 
 # ---------- reguły ----------
 
-def aiw_sender(w):
+def aiw_cfg(w):
+    """Ustawienia pracownika poza tabelą (rozgrzewka skrzynki, własna skrzynka) — w ustawieniach CRM."""
+    cfg = dict(AIW_CFG_DEFAULTS)
+    cfg.update(aiw_json(get_setting(AIW_CFG_KEY.format(w.id)), {}))
+    return cfg
+
+
+def aiw_set_cfg(w, **changes):
+    cfg = aiw_cfg(w)
+    cfg.update(changes)
+    set_setting(AIW_CFG_KEY.format(w.id), json.dumps(cfg, ensure_ascii=False))
+
+
+def aiw_owner(w):
+    """Opiekun pracownika (osoba z zespołu): w jego imieniu CRM zakłada leady, a jego dane są w PDF ofert."""
     return USERS_BY_ID.get(w.sender_id) or USERS[0]
+
+
+def aiw_mailbox_key(w):
+    return f"PRACOWNIK{w.id}"
+
+
+def aiw_sender(w):
+    """Nadawca maili pracownika: własna skrzynka pracownika (hasło SMTP_PASS_PRACOWNIK<id> w Railway) albo skrzynka
+    opiekuna. Przy własnej skrzynce zimny outreach nie psuje reputacji skrzynek zespołu."""
+    owner = aiw_owner(w)
+    box = (aiw_cfg(w).get("skrzynka") or "").strip().lower()
+    if not box:
+        return owner
+    return {"id": owner["id"], "name": aiw_mailbox_key(w), "full_name": aiw_cfg(w).get("nadawca") or owner.get("full_name")
+            or owner["name"], "email": box, "phone": owner.get("phone") or "", "avatar": owner.get("avatar", "")}
+
+
+def aiw_own_mailbox_problem(w):
+    """Własna skrzynka ustawiona, ale bez hasła — inaczej _smtp_send po cichu wysłałby ze wspólnej skrzynki."""
+    box = (aiw_cfg(w).get("skrzynka") or "").strip()
+    if box and not os.environ.get(f"SMTP_PASS_{aiw_mailbox_key(w)}", "").strip():
+        return (f"Skrzynka pracownika {box} nie ma hasła w Railway (SMTP_PASS_{aiw_mailbox_key(w)}) — "
+                "nic nie wyślę, dopóki ktoś go nie wpisze.")
+    return None
+
+
+def aiw_daily_cap(w, today_start=None):
+    """Dzienny limit zimnych maili z rozgrzewką: nowa skrzynka zaczyna od „start” i co dzień wysyłki dostaje „krok”
+    więcej, aż do limitu pracownika — nagły wolumen z nowej skrzynki to prosta droga do spamu."""
+    cap = max(0, w.max_per_day or 0)
+    cfg = aiw_cfg(w)
+    if not cfg.get("rozgrzewka"):
+        return cap
+    today_start = today_start or _aiw_day_start_utc()
+    rows = (db.session.query(AiWorkerLog.created_at).filter(
+        AiWorkerLog.worker_id == w.id, AiWorkerLog.kind.in_(("mail_out", "oferta")), AiWorkerLog.cold.is_(True),
+        AiWorkerLog.created_at < today_start).all())
+    days = len({to_local(r[0]).date() for r in rows})
+    return min(cap, max(1, int(cfg.get("start") or 1)) + max(0, int(cfg.get("krok") or 0)) * days)
+
+
+# ---------- potrzeby (przygotowanie przed startem i prośby pracownika) ----------
+
+def aiw_add_need(w, title, why=None, kind="inne", who="czlowiek", blocking=False, source="agent", brief_id=None):
+    """Nowa potrzeba (bez duplikatów: ta sama otwarta potrzeba pracownika nie powstaje drugi raz)."""
+    title = str(title or "").strip()[:300]
+    if not title:
+        return None
+    same = AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte", title=title).first()
+    if same:
+        return same
+    n = AiWorkerNeed(worker_id=w.id, brief_id=brief_id, source=source, title=title,
+                     why=str(why or "").strip()[:4000] or None, kind=kind if kind in AIW_NEED_KINDS else "inne",
+                     who=who if who in AIW_NEED_WHO else "czlowiek", blocking=bool(blocking))
+    db.session.add(n)
+    db.session.flush()
+    aiw_log(w, "potrzeba", f"{'⛔ ' if n.blocking else ''}{title}" + (f" — {n.why}" if n.why else ""))
+    return n
+
+
+def aiw_need_brief(n):
+    return {"id": n.id, "co": n.title, "dlaczego": n.why or "", "rodzaj": n.kind, "kto": n.who, "blokuje": bool(n.blocking),
+            "status": n.status, "odpowiedz": n.answer or "", "zlecenie_id": n.brief_id, "zrodlo": n.source,
+            "kiedy": to_local(n.created_at).strftime("%Y-%m-%d %H:%M")}
+
+
+def aiw_crm_needs(w):
+    """Braki, które CRM widzi sam (bez internetu): skrzynka nadawcy, czy CRM czyta z niej odpowiedzi, klucz Anthropic."""
+    out = []
+    sender = aiw_sender(w)
+    own = aiw_own_mailbox_problem(w)
+    login, _pwd = _mailbox_for(sender) if not own else (None, None)
+    if own:
+        out.append({"co": f"Hasło skrzynki pracownika w Railway: SMTP_PASS_{aiw_mailbox_key(w)}", "dlaczego": own,
+                    "rodzaj": "skrzynka", "kto": "czlowiek", "blokuje": True})
+    elif not login:
+        out.append({"co": f"Skrzynka nadawcy ({sender['name']}) bez hasła SMTP w Railway",
+                    "dlaczego": "Bez niej żaden mail pracownika nie wyjdzie.", "rodzaj": "skrzynka", "kto": "czlowiek",
+                    "blokuje": True})
+    if login:
+        try:
+            read = {b["login"] for b in mail_boxes()}
+        except Exception:
+            read = set()
+        if login.lower() not in read:
+            out.append({"co": f"CRM nie czyta poczty ze skrzynki {login} — dodaj ją do MAILBOXES w Railway",
+                        "dlaczego": "Pracownik nie zobaczy odpowiedzi klientów (nowe_odpowiedzi).",
+                        "rodzaj": "skrzynka", "kto": "czlowiek", "blokuje": True})
+    if _ai_client() is None:
+        out.append({"co": "ANTHROPIC_API_KEY w Railway", "dlaczego": "Bez klucza weryfikator nie przepuści żadnego maila.",
+                    "rodzaj": "dostep", "kto": "czlowiek", "blokuje": True})
+    return out
+
+
+def aiw_advance_briefs(w):
+    """Zlecenie w przygotowaniu bez otwartych blokujących potrzeb — rusza (status „zatwierdzone”)."""
+    for b in AiWorkerBrief.query.filter_by(worker_id=w.id, status="przygot").all():
+        if not AiWorkerNeed.query.filter_by(brief_id=b.id, status="otwarte", blocking=True).count():
+            b.status, b.updated_at = "zatwierdzone", datetime.utcnow()
+            aiw_log(w, "zlecenie", f"„{b.title}”: przygotowanie zakończone — pracownik może wysyłać.")
 
 
 def aiw_fixed_rules(w):
     """Zasady stałe — te same dla każdego pracownika i każdego zlecenia (bezpieczeństwo, nie proces)."""
-    who = aiw_sender(w)["full_name"]
+    who = aiw_owner(w).get("full_name") or aiw_owner(w)["name"]
     return [
         "Pracujesz tylko według zatwierdzonych zleceń: ich zadania, umiejętności i zasady są ważniejsze niż przyzwyczajenia.",
         "Każdy mail i każda oferta przechodzą przez weryfikatora przed wysyłką. Gdy odeśle do poprawki — popraw według "
@@ -224,9 +373,18 @@ def aiw_agent_prompt(w):
             "firm, osób, inspiracji), sandbox z kodem (analizy, wykresy, grafiki) i artefakty w CRM: raporty, tabele, "
             "notatki, strony HTML, grafiki, pliki — twórz ich tyle, ile pomaga Tobie i zespołowi (zapisz_artefakt), "
             "i aktualizuj je zamiast mnożyć kopie.\n"
+            "Zakres celu traktujesz dosłownie: „wszystkie agencje w Polsce” to wszystkie (setki, tysiące), a nie pierwsze "
+            "20 wyników — szukasz dalej, aż wyczerpiesz źródła, i prowadzisz artefakt z pokryciem źródeł. Szukanie idzie "
+            "równolegle z wysyłką: limit maili (rozgrzewka skrzynki, dostarczalność) ogranicza wysyłkę, nie szukanie; "
+            "przy dużym szukaniu dziel pracę na równoległe wątki, jeśli możesz.\n"
+            "Część czasu (segment kreatywny ze zlecenia) poświęcasz na eksperymenty: hipoteza, jak sprawdzić, wynik — "
+            "zapisujesz je (zapisz_wpis, typ eksperyment) i wnioski stosujesz.\n"
+            "Wąskie gardła zgłaszasz od razu: gdy coś Cię blokuje albo spowalnia (dostęp, skrzynka, konektor, dane, "
+            "decyzja handlowa), wywołaj zglos_potrzebe — konkretnie, co i dlaczego — i rób resztę. Odpowiedzi ludzi "
+            "zobaczysz w moje_zadanie.\n"
             "Odpowiedzi klientów obsługujesz najpierw (nowe_odpowiedzi). Limitów pilnuje CRM: gdy narzędzie odmówi, nie "
-            "obchodź tego — zapisz i rób resztę. Na koniec zmiany raport (zapisz_wpis). Gdy moje_zadanie mówi, że jesteś "
-            "wstrzymany albo nie masz zatwierdzonych zleceń — nic nie rób i zakończ.")
+            "obchodź tego — zapisz i rób resztę. Na koniec zmiany raport (zapisz_wpis). Gdy moje_zadanie mówi STOP "
+            "(wstrzymany albo bez zleceń) — nic nie rób i zakończ.")
 
 
 def _aiw_day_start_utc(now=None):
@@ -267,6 +425,12 @@ def aiw_approved_briefs(w):
     return AiWorkerBrief.query.filter_by(worker_id=w.id, status="zatwierdzone").order_by(AiWorkerBrief.id).all()
 
 
+def aiw_active_briefs(w):
+    """Zlecenia, nad którymi pracownik pracuje: w realizacji i w przygotowaniu (wtedy szuka i przygotowuje, nie wysyła)."""
+    return (AiWorkerBrief.query.filter(AiWorkerBrief.worker_id == w.id, AiWorkerBrief.status.in_(AIW_ACTIVE_BRIEFS))
+            .order_by(AiWorkerBrief.id).all())
+
+
 def aiw_time_problem(w, now=None):
     """Czy pracownik może teraz wysyłać (pauza, weekend, godziny). None = może."""
     now = now or _warsaw_now()
@@ -285,7 +449,13 @@ def aiw_send_problem(w, t, now=None):
     if problem:
         return problem
     if not aiw_approved_briefs(w):
+        if aiw_active_briefs(w):
+            return ("Zlecenie czeka na przygotowanie (otwarte potrzeby w moje_zadanie) — szukaj i przygotowuj, "
+                    "ale jeszcze nie wysyłaj.")
         return "Nie masz zatwierdzonego zlecenia — nic nie wysyłaj."
+    own = aiw_own_mailbox_problem(w)
+    if own:
+        return own
     if not (t.email or "").strip():
         return "Ta firma nie ma adresu e-mail — uzupełnij go (zmien_firme) albo pomiń firmę."
     if t.stage in AIW_STOP_STAGES:
@@ -301,8 +471,10 @@ def aiw_send_problem(w, t, now=None):
         left = gap - (datetime.utcnow() - w.last_sent_at)
         return f"Za szybko — następny mail najwcześniej za {max(1, int(left.total_seconds() // 60) + 1)} min."
     if not aiw_warm(t):
-        if aiw_sent_today(w) >= (w.max_per_day or 0):
-            return f"Dzienny limit {w.max_per_day} maili do firm bez odpowiedzi wykorzystany — wróć jutro."
+        cap = aiw_daily_cap(w)
+        if aiw_sent_today(w) >= cap:
+            warm_up = " (rozgrzewka skrzynki — limit rośnie z każdym dniem wysyłki)" if cap < (w.max_per_day or 0) else ""
+            return f"Dzienny limit {cap} maili do firm bez odpowiedzi wykorzystany{warm_up} — szukaj dalej, wyślesz jutro."
         if (t.touches or 0) >= max(1, w.max_touches or 1):
             return (f"Do tej firmy poszło już {t.touches} maili bez odpowiedzi — odpuść (etap odmowa) "
                     "albo spróbuj innej osoby z tej firmy.")
@@ -340,7 +512,11 @@ def _aiw_check_system(w):
         "sprzeczna ze zleceniem, zasadami albo wcześniejszą korespondencją; brak odpowiedzi na pytanie klienta; wzmianka "
         "o załączniku, którego nie ma; dane wewnętrzne (inni klienci, marże, CRM, notatki, „pracownik AI”); nachalny "
         "spam, presja, nieuprzejmość; zaprzeczanie, że to AI, gdy klient o to pyta; pisanie do kogoś, kto prosił, żeby "
-        "nie pisać. Drobiazgi stylu nie blokują — ok=true i wpisz je w uwagi.\n" + HUMAN_TYPO_RULE)
+        "nie pisać. Przy PIERWSZYM mailu do firmy pilnuj też dostarczalności (żeby nie wpadł do spamu): bez skracaczy "
+        "linków i najwyżej jeden link, bez załączników, bez WIELKICH LITER i wykrzykników, bez spamowych haseł "
+        "(„darmowe”, „gwarancja”, „okazja tylko dziś”), temat bez clickbaitu, krótko (do ok. 150 słów) i z czymś "
+        "osobistym o tej firmie, a nie szablon. Drobiazgi stylu nie blokują — ok=true i wpisz je w uwagi.\n"
+        + HUMAN_TYPO_RULE)
 
 
 def _aiw_check_context(w, t, kind, subject, body, reply_to=None, offer=None):
@@ -557,7 +733,7 @@ def aiw_make_lead(w, t):
     existing = aiw_crm_lead_for(t.email)
     if existing:
         return None, f"ten adres jest już w CRM (lead #{existing.id}) — zespół go prowadzi"
-    sender = aiw_sender(w)
+    sender = aiw_owner(w)
     note = f"🤖 Pracownik AI „{w.name}”: firma zainteresowana."
     if t.notes:
         note += "\n" + t.notes[-2000:]
@@ -663,15 +839,17 @@ def aiw_send_offer(w, t, inp):
     if err:
         db.session.commit()
         return {"error": err}
-    sender = aiw_sender(w)
-    out, _ = _assistant_execute("prepare_offer", {
-        "to": t.email, "subject": subject, "body": body, "lead_id": lead.id, "sender": sender["name"],
-        "value": inp.get("value"), "offer": offer_data}, sender)
+    sender, owner = aiw_sender(w), aiw_owner(w)
+    out, _ = _assistant_execute("prepare_offer", {  # kontakt w PDF: opiekun pracownika (człowiek, do którego dzwonić)
+        "to": t.email, "subject": subject, "body": body, "lead_id": lead.id, "sender": owner["name"],
+        "value": inp.get("value"), "offer": offer_data}, owner)
     data = aiw_json(out, {})
     offer = db.session.get(SentOffer, data["offer_id"]) if data.get("offer_id") else None
     if offer is None:
         db.session.commit()
         return {"error": data.get("error") or "nie udało się przygotować oferty"}
+    if sender is not owner:
+        offer.sender_id = None  # mail z PDF ze skrzynki pracownika: deliver_offer bierze wtedy nadawcę z drugiego argumentu
     warm = aiw_warm(t)
     err, _warning, changes = deliver_offer(offer, sender)
     if err:
@@ -692,6 +870,8 @@ def aiw_send_offer(w, t, inp):
 def aiw_new_replies(w, days=None):
     """Odpowiedzi firm z listy (poczta CRM). Bez days: tylko nowe od ostatniego sprawdzenia — i oznacza je
     (etap „odpowiedź”, „NIE” → nie kontaktować). Z days: wszystkie z ostatnich N dni, nic nie zmienia."""
+    if not days:
+        aiw_scan_bounces(w)
     targets = AiWorkerTarget.query.filter(AiWorkerTarget.worker_id == w.id, AiWorkerTarget.email.isnot(None)).all()
     by_email = {t.email.lower(): t for t in targets}
     if not by_email:
@@ -725,6 +905,55 @@ def aiw_new_replies(w, days=None):
         out.append(item)
     db.session.commit()
     return out
+
+
+def aiw_bounce_guard(w):
+    """Za dużo odbić w 7 dni (zły adres) — pracownik sam się wstrzymuje i prosi człowieka o sprawdzenie listy."""
+    since = datetime.utcnow() - timedelta(days=7)
+    bounces = AiWorkerLog.query.filter(AiWorkerLog.worker_id == w.id, AiWorkerLog.kind == "odbicie",
+                                       AiWorkerLog.created_at >= since).count()
+    sent = AiWorkerLog.query.filter(AiWorkerLog.worker_id == w.id, AiWorkerLog.kind.in_(("mail_out", "oferta")),
+                                    AiWorkerLog.created_at >= since).count()
+    if w.status == "pracuje" and bounces >= AIW_BOUNCE_PAUSE_MIN and bounces >= AIW_BOUNCE_PAUSE_RATE * max(1, sent):
+        w.status = "wstrzymany"
+        aiw_log(w, "system", f"⏸ Wstrzymany automatycznie: {bounces} odbitych maili na {sent} wysłanych w 7 dni — "
+                             "chroni reputację skrzynki.")
+        aiw_add_need(w, "Za dużo odbitych maili — sprawdź skąd pracownik bierze adresy i skrzynkę, potem uruchom go ponownie",
+                     why=f"{bounces} odbić na {sent} maili w 7 dni. Dużo złych adresów = skrzynka ląduje w spamie.",
+                     kind="skrzynka", who="czlowiek", blocking=True, source="crm")
+        return True
+    return False
+
+
+def aiw_scan_bounces(w):
+    """Zwrotki serwerów (mailer-daemon, „Undeliverable”…): adres firmy z listy w treści → etap „zły adres”."""
+    key = AIW_BOUNCE_KEY.format(w.id)
+    try:
+        last = int(get_setting(key) or 0)
+    except ValueError:
+        last = 0
+    rows = (MailMessage.query.filter(MailMessage.folder == "in", MailMessage.id > last,
+                                     MailMessage.date >= (w.created_at or datetime.utcnow()))
+            .order_by(MailMessage.id).limit(2000).all())
+    if not rows:
+        return 0
+    written = {t.email.lower(): t for t in AiWorkerTarget.query.filter(
+        AiWorkerTarget.worker_id == w.id, AiWorkerTarget.last_out_at.isnot(None), AiWorkerTarget.email.isnot(None))}
+    found = 0
+    for m in rows:
+        if not (_AIW_BOUNCE_FROM.match(m.from_addr or "") or _AIW_BOUNCE_SUBJECT.search(m.subject or "")):
+            continue
+        for addr in {a.lower().strip(".") for a in _AIW_EMAILS.findall(m.body_text or "")}:
+            t = written.get(addr)
+            if t is not None and t.stage != "zly_adres":
+                aiw_set_stage(w, t, "zly_adres", "CRM", "mail wrócił (zwrotka serwera)")
+                aiw_log(w, "odbicie", f"{t.company} <{t.email}>: mail wrócił — {m.subject or 'zwrotka serwera'}", t)
+                found += 1
+    set_setting(key, str(rows[-1].id))
+    if found:
+        aiw_bounce_guard(w)
+    db.session.commit()
+    return found
 
 
 def aiw_due(w, limit=10):
@@ -820,29 +1049,46 @@ def aiw_brief(w):
     now = _warsaw_now()
     sender = aiw_sender(w)
     w.last_seen_at = datetime.utcnow()
+    aiw_scan_bounces(w)
     problem = aiw_time_problem(w, now)
     sent = aiw_sent_today(w)
+    cap = aiw_daily_cap(w)
     approved = aiw_approved_briefs(w)
+    active = aiw_active_briefs(w)
+    due = aiw_due(w)
+    if problem is None and not approved:
+        problem = "zlecenie czeka na przygotowanie — szukaj i przygotowuj, nie wysyłaj" if active else "brak zlecenia"
     out = {
         "pracownik": {"id": w.id, "nazwa": w.name, "stanowisko": w.role or "", "status": w.status,
                       "rynek": w.market, "jezyk_maili": AIW_LANGS.get(w.market, "polski")},
         "teraz": f"{now:%Y-%m-%d %H:%M} ({['pon', 'wt', 'śr', 'czw', 'pt', 'sob', 'nd'][now.weekday()]}, czas polski)",
-        "mozna_wysylac_teraz": problem is None and bool(approved),
-        "dlaczego_nie": problem or (None if approved else "brak zatwierdzonego zlecenia"),
+        "mozna_wysylac_teraz": problem is None,
+        "dlaczego_nie": problem,
         "podpis": {"imie_nazwisko": sender.get("full_name") or sender["name"], "email": sender.get("email") or "",
-                   "telefon": sender.get("phone") or "", "firma": "33Bots"},
-        "zlecenia": [aiw_brief_info(b) for b in approved],
+                   "telefon": sender.get("phone") or "", "firma": "33Bots",
+                   "oferty_pdf_kontakt": aiw_owner(w).get("full_name") or aiw_owner(w)["name"]},
+        "zlecenia": [aiw_brief_info(b) for b in active],
         "cele_poza_zleceniami": [aiw_goal_info(g) for g in AiWorkerGoal.query.filter_by(
             worker_id=w.id, brief_id=None, status="aktywny").order_by(AiWorkerGoal.id)],
+        "potrzeby": {
+            "otwarte": [aiw_need_brief(n) for n in AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte")
+                        .order_by(AiWorkerNeed.id)],
+            "zalatwione_ostatnio": [aiw_need_brief(n) for n in AiWorkerNeed.query.filter(
+                AiWorkerNeed.worker_id == w.id, AiWorkerNeed.status != "otwarte",
+                AiWorkerNeed.resolved_at >= datetime.utcnow() - timedelta(days=7)).order_by(AiWorkerNeed.id)]},
         "zasady_ogolne": w.rules or "",
         "zasady_stale": aiw_fixed_rules(w),
-        "limity": {"maile_dziennie_do_firm_bez_odpowiedzi": w.max_per_day, "wyslane_dzis": sent,
-                   "zostalo_dzis": max(0, (w.max_per_day or 0) - sent),
+        "limity": {"maile_dziennie_do_firm_bez_odpowiedzi": w.max_per_day, "limit_dzis": cap, "wyslane_dzis": sent,
+                   "zostalo_dzis": max(0, cap - sent),
+                   "rozgrzewka_skrzynki": bool(aiw_cfg(w).get("rozgrzewka")) and cap < (w.max_per_day or 0),
                    "godziny": f"{w.hour_from}:00–{w.hour_to}:00", "tylko_dni_robocze": bool(w.weekdays_only),
                    "odstep_miedzy_mailami_min": w.min_gap_min, "max_maili_bez_odpowiedzi_do_firmy": w.max_touches,
                    "dni_miedzy_mailami_do_firmy": w.days_between},
         "firmy_wg_etapu": aiw_counts(w),
-        "do_zrobienia": aiw_due(w),
+        "zapas_firm": {"nowe_z_adresem": due["ile"]["nowe"],
+                       "na_ile_dni_wysylki": round(due["ile"]["nowe"] / max(1, cap), 1),
+                       "uwaga": "Szukaj dalej, gdy zapas spada poniżej kilku dni wysyłki — szukanie nie ma limitu."},
+        "do_zrobienia": due,
         "artefakty": [aiw_artifact_brief(a) for a in AiWorkerArtifact.query.filter_by(worker_id=w.id)
                       .order_by(AiWorkerArtifact.updated_at.desc()).limit(30)],
         "ostatnie_wpisy": [{"kiedy": to_local(r.created_at).strftime("%m-%d %H:%M"), "typ": r.kind,
@@ -852,7 +1098,7 @@ def aiw_brief(w):
     }
     if w.status != "pracuje":
         out["STOP"] = "Jesteś wstrzymany. Nic nie wysyłaj i nie zmieniaj — zakończ pracę."
-    elif not approved:
+    elif not active:
         out["STOP"] = "Nie masz zatwierdzonego zlecenia. Nic nie rób — zakończ pracę."
     db.session.commit()
     return out
@@ -879,8 +1125,9 @@ def aiw_tools():
              "szukaj": {"type": "string"}, "strona": {"type": "integer", "description": "po 50, od 1"}},
              "required": []}},
         {"name": "dodaj_firmy",
-         "description": "Dodaje firmy do Twojej listy (np. znalezione w internecie). Tylko prawdziwe dane ze źródła — "
-                        "nie zgaduj adresów e-mail. Duplikaty i adresy z listy „nie kontaktować” CRM pominie / oznaczy.",
+         "description": "Dodaje firmy do Twojej listy (np. znalezione w internecie) — do 200 naraz, wywołuj ile trzeba "
+                        "(lista nie ma limitu). Tylko prawdziwe dane ze źródła — nie zgaduj adresów e-mail (zły adres "
+                        "= odbicie i spam). Duplikaty i adresy z listy „nie kontaktować” CRM pominie / oznaczy.",
          "input_schema": {"type": "object", "properties": {
              "firmy": {"type": "array", "maxItems": AIW_MAX_TARGETS_PER_CALL, "items": {"type": "object", "properties": {
                  "firma": {"type": "string"}, "email": {"type": "string"}, "osoba": {"type": "string"},
@@ -911,9 +1158,19 @@ def aiw_tools():
              "tresc": {"type": "string", "description": "zwykły tekst z podpisem nadawcy"},
              "odpowiedz_na": {"type": "integer", "description": "mail_id z nowe_odpowiedzi"}},
              "required": ["firma_id", "temat", "tresc"]}},
+        {"name": "zglos_potrzebe",
+         "description": "Zgłoś wąskie gardło albo potrzebę — ludzie zobaczą to w CRM i odpowiedzą (odpowiedź wróci w "
+                        "moje_zadanie → potrzeby). Np. osobna skrzynka do outreachu, dostęp do bazy / katalogu, "
+                        "konektor, decyzja handlowa (rabat, warunki), dane. Konkretnie: co, dlaczego, co zyskamy.",
+         "input_schema": {"type": "object", "properties": {
+             "co": {"type": "string"}, "dlaczego": {"type": "string"},
+             "rodzaj": {"type": "string", "enum": list(AIW_NEED_KINDS)},
+             "blokuje": {"type": "boolean", "description": "true = bez tego nie posunę zlecenia dalej"},
+             "zlecenie_id": {"type": "integer"}}, "required": ["co", "dlaczego"]}},
         {"name": "zapisz_wpis",
          "description": "Wpis do Twojego dziennika w CRM: raport (koniec zmiany: co zrobione, liczby, wnioski, plan), "
-                        "notatka albo linkedin (gotowa wiadomość na LinkedIn: do kogo + treść — wyśle człowiek).",
+                        "eksperyment (hipoteza → jak sprawdzasz → wynik i wniosek), notatka albo linkedin (gotowa "
+                        "wiadomość na LinkedIn: do kogo + treść — wyśle człowiek).",
          "input_schema": {"type": "object", "properties": {
              "typ": {"type": "string", "enum": list(AIW_AGENT_KINDS)}, "tekst": {"type": "string"},
              "firma_id": {"type": "integer", "description": "opcjonalnie: której firmy dotyczy"}},
@@ -1020,6 +1277,17 @@ def aiw_tool(w, name, inp):
         return {"error": "Pracownik jest wstrzymany — nic nie zmieniaj i nie wysyłaj, zakończ pracę."}
     if name == "zapisz_artefakt":
         return aiw_save_artifact(w, inp)
+    if name == "zglos_potrzebe":
+        bid = inp.get("zlecenie_id")
+        b = db.session.get(AiWorkerBrief, int(bid)) if bid else None
+        n = aiw_add_need(w, inp.get("co"), inp.get("dlaczego"), kind=inp.get("rodzaj") or "inne", who="czlowiek",
+                         blocking=bool(inp.get("blokuje")), source="agent",
+                         brief_id=b.id if b is not None and b.worker_id == w.id else None)
+        if n is None:
+            return {"error": "napisz, czego potrzebujesz (co)"}
+        db.session.commit()
+        return {"ok": True, "potrzeba": aiw_need_brief(n),
+                "dalej": "Rób resztę pracy — odpowiedź zobaczysz w moje_zadanie → potrzeby."}
     if name == "zapisz_postep":
         g = db.session.get(AiWorkerGoal, int(inp.get("cel_id") or 0))
         if g is None or g.worker_id != w.id:
@@ -1038,7 +1306,7 @@ def aiw_tool(w, name, inp):
         db.session.commit()
         return {"dodane": [aiw_target_brief(t) for t in added], "pominiete": skipped}
     if name == "wycena":
-        res = aiw_json(_assistant_execute("quote_price", dict(inp), aiw_sender(w))[0], {})
+        res = aiw_json(_assistant_execute("quote_price", dict(inp), aiw_owner(w))[0], {})
         if not res.get("error"):
             aiw_log(w, "wycena", f"Wycena {json.dumps(inp, ensure_ascii=False)[:300]}:\n"
                                  f"{json.dumps(res, ensure_ascii=False)[:1500]}")
@@ -1158,7 +1426,19 @@ def aiw_working_count():
         return 0
 
 
-app.jinja_env.globals.update(aiw_working_count=aiw_working_count)
+def aiw_nav_badge():
+    """Licznik w menu: otwarte potrzeby pracowników (do zrobienia przez ludzi) albo — gdy ich brak — ilu pracuje."""
+    try:
+        needs = AiWorkerNeed.query.filter_by(status="otwarte").count()
+    except Exception:
+        db.session.rollback()
+        needs = 0
+    if needs:
+        return {"count": needs, "color": "var(--yellow)", "hint": "Pracownicy AI czekają na Was (dostęp, skrzynka, decyzja…)"}
+    return {"count": aiw_working_count(), "color": "var(--green)", "hint": "Pracownicy AI w pracy"}
+
+
+app.jinja_env.globals.update(aiw_working_count=aiw_working_count, aiw_nav_badge=aiw_nav_badge)
 
 
 def aiw_summary(w, log_rows=8):
@@ -1172,6 +1452,8 @@ def aiw_summary(w, log_rows=8):
             "korekty_dzis": AiWorkerLog.query.filter(AiWorkerLog.worker_id == w.id, AiWorkerLog.kind == "korekta",
                                                      AiWorkerLog.created_at >= _aiw_day_start_utc()).count(),
             "artefakty": AiWorkerArtifact.query.filter_by(worker_id=w.id).count(),
+            "potrzeby_otwarte": [aiw_need_brief(n) for n in AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte")
+                                 .order_by(AiWorkerNeed.id)],
             "agent_ostatnio": to_local(w.last_seen_at).strftime("%Y-%m-%d %H:%M") if w.last_seen_at else None,
             "ostatnie_wpisy": [{"kiedy": to_local(r.created_at).strftime("%Y-%m-%d %H:%M"), "typ": r.kind,
                                 "tekst": (r.text or "")[:600]}

@@ -56,7 +56,7 @@ a.aw-card:hover { border-color: var(--accent); }
     </div>
     <div class="aw-role">{{ w.role or 'Bez opisu stanowiska.' }}</div>
     {% for z in i.zlecenia if z.status != 'zakonczone' %}
-    <div class="aw-brief"><span>📋</span><span>{{ z.tytul }}</span><span>{{ {'szkic': 'szkic', 'opracowanie': 'Claude opracowuje', 'pytania': 'pytania', 'gotowe': 'plan do zatwierdzenia', 'zatwierdzone': 'w realizacji'}.get(z.status, z.status) }}</span></div>
+    <div class="aw-brief"><span>📋</span><span>{{ z.tytul }}</span><span>{{ {'szkic': 'szkic', 'opracowanie': 'Claude opracowuje', 'pytania': 'pytania', 'gotowe': 'plan do zatwierdzenia', 'przygot': 'przygotowanie', 'zatwierdzone': 'w realizacji'}.get(z.status, z.status) }}</span></div>
     {% else %}
     <div class="muted" style="font-size:12.5px;margin-bottom:8px">Brak zleceń.</div>
     {% endfor %}
@@ -74,6 +74,7 @@ a.aw-card:hover { border-color: var(--accent); }
       <span><b>{{ i.wyslane_dzis }}</b>maili dziś</span>
       <span><b>{{ i.artefakty }}</b>artefaktów</span>
       {% if i.korekty_dzis %}<span><b>{{ i.korekty_dzis }}</b>do poprawki</span>{% endif %}
+      {% if i.potrzeby_otwarte %}<span style="color:var(--yellow)"><b style="color:var(--yellow)">{{ i.potrzeby_otwarte|length }}</b>🙋 czeka na Was</span>{% endif %}
     </div>
   </a>
   {% else %}

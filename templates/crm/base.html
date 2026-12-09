@@ -604,6 +604,7 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
   {% set ep = request.endpoint or '' %}
   {% set view = request.args.get('view', 'kanban') %}
   {% set tb = team_badges() %}
+  {% set aiw_badge = aiw_nav_badge() if has_route('crm_ai_workers') else {} %}
   {% set uncontacted = (clickup_uncontacted_count or 0) if has_route('crm_clickup_uncontacted') else 0 %}
   {# SEKCJE: (id, etykieta, ikona, adres, licznik, kolor licznika, opis licznika, [zakładki: (etykieta, adres, aktywna, licznik)])
      Menu ma jedną pozycję na sekcję; strony sekcji są zakładkami u góry strony. #}
@@ -631,7 +632,7 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
     ('kampanie', 'Kampanie', 'megaphone', url_for('crm_campaigns'), campaigns_running or 0, 'var(--green)', 'Trwające kampanie', [],
       ep in ['crm_campaigns', 'crm_campaign', 'crm_campaign_new']),
   ] + ([
-    ('pracownicy', 'Pracownicy AI', 'robot', url_for('crm_ai_workers'), aiw_working_count(), 'var(--green)', 'Pracownicy AI w pracy', [],
+    ('pracownicy', 'Pracownicy AI', 'robot', url_for('crm_ai_workers'), aiw_badge.count, aiw_badge.color, aiw_badge.hint, [],
       ep.startswith('crm_ai_worker')),
   ] if has_route('crm_ai_workers') else []) + [
     ('zespol', 'Zespół', 'people', url_for('crm_team'), tb.todo + (tb.unread if tb.on else 0), 'var(--accent)',

@@ -11,19 +11,33 @@ Pracownik AI (Pracownik 1, 2, 3…) dostaje **zlecenia** i realizuje je sam, bez
 pisze, odpisuje, robi follow-upy, wycenia z kalkulatora CRM, wysyła oferty PDF i tworzy w CRM artefakty. W kodzie
 **nie ma jednego procesu** (np. „outreach do agencji”) — jak pracować, ustala każde zlecenie.
 
-## Zlecenie: pomysł → pytania → plan → zatwierdzenie
+## Zlecenie: pomysł → pytania → plan → przygotowanie → realizacja
 
 1. **Pomysł** — opisujesz albo dyktujesz (🎤, rozpoznawanie mowy przeglądarki) swoimi słowami, bez szablonu.
 2. **✨ Opracuj z Claude'em** — Claude pisze, jak to rozumie, i zadaje pytania doprecyzowujące (warunki, rabaty, grupa
    docelowa, region, ton, co jest sukcesem, czego unikać). Odpowiadasz (też dyktując) — do 3 rund — albo „plan teraz”.
-3. **Plan** — cel główny, mierzalne cele (liczone przez CRM z etapów firm albo zgłaszane przez pracownika), zadania
-   z **umiejętnościami** (jak robić to dobrze) i **zasadami** do każdego zadania, zasady całego zlecenia, ryzyka i jak je
-   ograniczamy, pomysły do przetestowania (swoboda i kreatywność), artefakty do prowadzenia, raportowanie.
+   Claude widzi **stan CRM**: skrzynkę nadawcy (jest hasło? czy CRM czyta z niej odpowiedzi?), rozgrzewkę i limity,
+   SPF/DKIM/DMARC domeny nadawcy.
+3. **Plan** — cel główny, mierzalne cele (liczone przez CRM z etapów firm albo zgłaszane przez pracownika), **zakres
+   i źródła** („wszystkie agencje w Polsce” = szacunek całego rynku, np. ~3000, i gdzie szukać — szukanie trwa w tle
+   równolegle z wysyłką), zadania z **umiejętnościami** (jak robić to dobrze) i **zasadami** do każdego zadania, zasady
+   całego zlecenia, ryzyka, **wąskie gardła** i jak je obchodzimy, **segment kreatywny** (udział czasu i eksperymenty:
+   hipoteza, jak sprawdzić, miara), pomysły, artefakty, raportowanie i **przygotowanie przed startem**.
    Uwagi do planu → Claude go przerabia.
-4. **✅ Zatwierdź** — dopiero teraz pracownik dostaje zlecenie (`moje_zadanie`), a cele pojawiają się na jego karcie.
-   Bez zatwierdzonego zlecenia pracownik nic nie wyśle.
+4. **✅ Zatwierdź → Przygotowanie** — potrzeby z planu (osobna skrzynka do outreachu, dostęp do bazy, decyzja o rabacie…)
+   i braki, które CRM widzi sam (skrzynka bez hasła, CRM nie czyta skrzynki, brak klucza Anthropic), trafiają na listę
+   do odhaczenia. ⛔ = blokuje wysyłkę: w tym czasie pracownik już szuka i przygotowuje, ale nie wysyła. Po odhaczeniu
+   wszystkich ⛔ zlecenie rusza samo (albo „▶ Start mimo braków”).
+5. **W realizacji** — pracownik pracuje według planu; bez zatwierdzonego zlecenia nic nie wyśle.
 
 Model: `AI_WORKER_MODEL` (domyślnie `claude-opus-5-5`). Opracowanie idzie w tle, strona odświeża się sama.
+
+## Potrzeby i prośby pracownika (wąskie gardła)
+
+Pracownik nie utyka po cichu: gdy coś go blokuje albo spowalnia (dostęp, skrzynka, konektor, dane, decyzja handlowa),
+zgłasza to narzędziem `zglos_potrzebe`. Potrzeby (z planu, z CRM i od pracownika) są na karcie pracownika i na stronie
+zlecenia; licznik w menu „Pracownicy AI” robi się żółty. Odhaczasz „✓ Zrobione” albo „Pomijamy” z odpowiedzią —
+pracownik widzi ją w `moje_zadanie`.
 
 ## Weryfikator — przed każdą wysyłką
 
@@ -47,6 +61,20 @@ działa (brak klucza, błąd) — wysyłka czeka. Statystyki: karta „Weryfikat
 | „Nie kontaktować”: odpowiedź „NIE”, „nie piszcie”, „proszę usunąć” itp. → CRM sam zmienia etap; adres zablokowany dla wszystkich pracowników | — |
 | Adres, który jest już w CRM jako lead (dowolny etap) — tym klientem zajmuje się zespół | blokada |
 | Zimny mail ma nagłówek List-Unsubscribe; follow-up idzie w wątku naszego maila, odpowiedź w wątku klienta | — |
+| **Rozgrzewka skrzynki**: limit dzienny rośnie stopniowo od pierwszego dnia wysyłki | od 8, +4 dziennie, do limitu |
+| **Odbicia**: zwrotka serwera z adresem firmy → etap „zły adres”; 5+ odbić i ≥ 8% wysłanych w 7 dni → pracownik sam się wstrzymuje i prosi o sprawdzenie | — |
+| **Własna skrzynka** pracownika bez hasła (`SMTP_PASS_PRACOWNIK<id>`) — nic nie wychodzi (żadnej cichej wysyłki ze wspólnej skrzynki) | — |
+
+Szukanie nie ma limitu: limity dotyczą wysyłki. Pracownik widzi „zapas firm” (na ile dni wysyłki starczy lista) i szuka
+dalej, gdy spada. Weryfikator przy pierwszym mailu do firmy pilnuje też dostarczalności (bez skracaczy linków,
+załączników, WIELKICH LITER, spamowych haseł; krótko i osobiście).
+
+## Własna skrzynka pracownika
+
+Przy dużym outreachu zalecana osobna skrzynka (najlepiej osobna domena) — zimne maile nie psują reputacji skrzynek
+zespołu. Karta pracownika → „Własna skrzynka” + nazwa nadawcy (np. „Zespół 33Bots”); w Railway `SMTP_PASS_PRACOWNIK<id>`
+(opcjonalnie `SMTP_HOST_PRACOWNIK<id>`, `SMTP_USER_PRACOWNIK<id>`) i skrzynka w `MAILBOXES`, żeby CRM czytał odpowiedzi.
+Oferty PDF mają w stopce kontakt do opiekuna pracownika (człowieka).
 
 ## Artefakty
 
@@ -66,8 +94,9 @@ od tego miejsca widzi ją cały zespół.
 (karta pracownika → Podłączenie agenta → 🔑, „Nowy klucz” unieważnia stary). Klucz otwiera tylko konektor tego
 pracownika — nie innych pracowników i nie zwykły konektor `/mcp/<osoba>` (ten ma `MCP_SECRET`), więc agent nie obejdzie
 limitów ani weryfikatora. Agent widzi tylko narzędzia swojego pracownika: `moje_zadanie`, `lista_firm`, `dodaj_firmy`, `zmien_firme`,
-`nowe_odpowiedzi`, `wyslij_mail`, `wycena`, `wyslij_oferte`, `zapisz_wpis` (raport / notatka / LinkedIn),
-`zapisz_postep`, `zapisz_artefakt`, `moje_artefakty`, `pobierz_artefakt`. Nie ma zwykłego `send_email`, `update_lead`.
+`nowe_odpowiedzi`, `wyslij_mail`, `wycena`, `wyslij_oferte`, `zapisz_wpis` (raport / eksperyment / notatka /
+LinkedIn), `zglos_potrzebe`, `zapisz_postep`, `zapisz_artefakt`, `moje_artefakty`, `pobierz_artefakt`. Nie ma zwykłego
+`send_email`, `update_lead`.
 Adres konektora i instrukcja agenta (system prompt) są na karcie pracownika. W zwykłym konektorze: `ai_workers`
 (tylko odczyt — zlecenia, cele, dziennik, raporty, artefakty, statystyki weryfikatora).
 

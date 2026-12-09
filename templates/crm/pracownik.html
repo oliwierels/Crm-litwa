@@ -60,6 +60,16 @@
 .aw-form-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
 .aw-rules li { font-size: 12.5px; line-height: 1.55; margin-bottom: 5px; color: var(--muted); }
 details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accent); margin-top: 10px; }
+.aw-need { padding: 10px 0; border-bottom: 1px solid var(--border); }
+.aw-need:last-child { border-bottom: 0; }
+.aw-need.done { opacity: .7; }
+.aw-need-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.aw-need-h .t { font-weight: 600; flex: 1; min-width: 200px; }
+.aw-need-tag { font-size: 11px; color: var(--muted); }
+.aw-need-w { font-size: 12.5px; color: var(--muted); margin: 3px 0 0 24px; line-height: 1.5; white-space: pre-wrap; }
+.aw-need-f { display: flex; gap: 6px; margin: 6px 0 0 24px; flex-wrap: wrap; }
+.aw-need-f input[type=text] { flex: 1; min-width: 200px; }
+.st-przygot { background: var(--yellow-soft); color: var(--yellow); border-color: transparent; }
 .aw-mic { display: inline-flex; gap: 6px; align-items: center; }
 .aw-mic.rec { color: var(--red); border-color: var(--red); }
 </style>
@@ -96,12 +106,27 @@ details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accen
         <div class="aw-stat"><b>{{ counts.odpowiedz + counts.zainteresowana + counts.oferta + counts.umowa }}</b><span>odpisało</span></div>
         <div class="aw-stat"><b>{{ counts.zainteresowana + counts.oferta + counts.umowa }}</b><span>zainteresowane</span></div>
         {% endif %}
-        <div class="aw-stat"><b>{{ sent_today }}/{{ w.max_per_day }}</b><span>nowe maile dziś</span></div>
+        <div class="aw-stat" title="{{ 'Rozgrzewka skrzynki: limit rośnie o ' ~ cfg.krok ~ ' z każdym dniem wysyłki, aż do ' ~ w.max_per_day if cap < w.max_per_day else '' }}"><b>{{ sent_today }}/{{ cap }}</b><span>nowe maile dziś{% if cap < w.max_per_day %} 🌡️{% endif %}</span></div>
         <div class="aw-stat"><b>{{ sent_all_today }}</b><span>wszystkie dziś</span></div>
         <div class="aw-stat"><b>{{ artifacts|length }}</b><span>artefakty</span></div>
       </div>
     </div>
   </div>
+
+  {% if needs or needs_done %}
+  <div class="panel" id="potrzeby">
+    <div class="panel-header"><i class="bi bi-tools"></i> Potrzeby i prośby pracownika{% if needs %} ({{ needs|length }} czeka na Was){% endif %}</div>
+    <div class="panel-body">
+      <div class="aw-hint" style="margin-bottom:6px">Co przygotować, żeby pracownik nie utknął (z planu zlecenia i z kontroli CRM), i o co sam prosi w trakcie pracy. ⛔ = blokuje wysyłkę. Odpowiedź wraca do pracownika.</div>
+      {% for n in needs %}{% set back = '' %}{% include "crm/_aiw_potrzeba.html" %}{% endfor %}
+      {% if needs_done %}
+      <details class="aw-more"><summary>Załatwione ostatnio ({{ needs_done|length }})</summary>
+        {% for n in needs_done %}{% set back = '' %}{% include "crm/_aiw_potrzeba.html" %}{% endfor %}
+      </details>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
 
   <div class="panel" id="zlecenia">
     <div class="panel-header"><i class="bi bi-clipboard-check"></i> Zlecenia</div>
@@ -111,7 +136,7 @@ details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accen
         <div class="aw-brief-h">
           <a class="t" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">📋 {{ b.title or 'Zlecenie ' ~ b.id }}</a>
           <span class="st st-{{ b.status }}">{{ statuses.get(b.status, b.status) }}</span>
-          <a class="btn btn-ghost btn-sm" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">{{ 'Odpowiedz' if b.status == 'pytania' else ('Sprawdź plan' if b.status == 'gotowe' else ('Opracuj' if b.status == 'szkic' else 'Otwórz')) }}</a>
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">{{ 'Odpowiedz' if b.status == 'pytania' else ('Sprawdź plan' if b.status == 'gotowe' else ('Opracuj' if b.status == 'szkic' else ('Przygotuj' if b.status == 'przygot' else 'Otwórz'))) }}</a>
         </div>
         {% for g in goals if g.brief_id == b.id %}{% set gi = goal_info[g.id] %}
         <div class="aw-goal">
@@ -250,8 +275,8 @@ details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accen
         <label>Zasady ogólne (ton, styl) — reszta jest w zleceniach</label>
         <textarea name="rules" rows="4" style="margin-bottom:10px">{{ w.rules or '' }}</textarea>
         <div class="aw-form-row">
-          <div><label>Maile ze skrzynki (i podpis)</label>
-            <select name="sender_id">{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == sender.id }}>{{ u.full_name or u.name }}</option>{% endfor %}</select></div>
+          <div><label>Opiekun (jego skrzynka, gdy brak własnej)</label>
+            <select name="sender_id">{% for u in users %}<option value="{{ u.id }}" {{ 'selected' if u.id == owner.id }}>{{ u.full_name or u.name }}</option>{% endfor %}</select></div>
           {% if all_mkts is defined and all_mkts|length > 1 %}
           <div><label>Rynek i język</label>
             <select name="market">{% for code, m in all_mkts.items() %}<option value="{{ code }}" {{ 'selected' if code == w.market }}>{{ m.flag }} {{ m.name }}</option>{% endfor %}</select></div>
@@ -268,9 +293,19 @@ details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accen
           <div><label>Co ile dni</label><input type="number" name="days_between" value="{{ w.days_between }}" min="1" max="60"></div>
         </div>
         <label style="display:flex;gap:6px;align-items:center;margin-bottom:12px"><input type="checkbox" name="weekdays_only" value="1" {{ 'checked' if w.weekdays_only }}> Tylko dni robocze</label>
+        <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" name="rozgrzewka" value="1" {{ 'checked' if cfg.rozgrzewka }}> Rozgrzewka skrzynki (limit rośnie stopniowo — mniej spamu)</label>
+        <div class="aw-form-row">
+          <div><label>Pierwszego dnia</label><input type="number" name="rozgrzewka_start" value="{{ cfg.start }}" min="1" max="200"></div>
+          <div><label>Więcej co dzień o</label><input type="number" name="rozgrzewka_krok" value="{{ cfg.krok }}" min="0" max="100"></div>
+        </div>
+        <label>Własna skrzynka pracownika (opcjonalnie — osobna reputacja, zalecana przy dużym outreachu)</label>
+        <input type="email" name="skrzynka" value="{{ cfg.skrzynka }}" placeholder="np. outreach@twoja-domena.pl" style="margin-bottom:6px">
+        <div class="aw-hint" style="margin-bottom:8px">Hasło: zmienna <code>SMTP_PASS_{{ box_key }}</code> w Railway (opcjonalnie <code>SMTP_HOST_{{ box_key }}</code>). Odpowiedzi CRM czyta, gdy skrzynka jest w <code>MAILBOXES</code>. Oferty PDF mają w stopce kontakt do: {{ owner.full_name or owner.name }}.</div>
+        <label>Nazwa nadawcy w mailach (przy własnej skrzynce)</label>
+        <input type="text" name="nadawca" value="{{ cfg.nadawca }}" maxlength="80" placeholder="np. Zespół 33Bots" style="margin-bottom:12px">
         <button class="btn btn-primary btn-sm" type="submit">Zapisz</button>
       </form>
-      <div class="aw-hint" style="margin-top:10px">„Nowe maile / dzień” liczy maile do firm, które jeszcze nie odpisały. Odpowiedzi w trwającej rozmowie limitu nie zjadają (odstęp i godziny — tak).</div>
+      <div class="aw-hint" style="margin-top:10px">„Nowe maile / dzień” liczy maile do firm, które jeszcze nie odpisały. Odpowiedzi w trwającej rozmowie limitu nie zjadają (odstęp i godziny — tak). Odbite maile (zły adres) CRM wyłapuje sam; przy 5+ odbiciach i ≥ 8% wysłanych w 7 dni pracownik sam się wstrzymuje.</div>
     </div>
   </div>
 
