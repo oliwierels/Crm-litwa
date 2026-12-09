@@ -244,6 +244,23 @@ def test_status_note_and_convert_to_lead(graph):
     assert f"Lead #{lead.id}" in c.get("/crm/testy-produktow").get_data(as_text=True)
 
 
+def test_standard_fields_city_and_company_are_kept(graph):
+    """Pytania standardowe Meta poza kontaktem (miasto, firma…) są widoczne w zakładce i trafiają do przeniesionego leada."""
+    data = lead_json("L600")
+    data["field_data"] += [{"name": "city", "values": ["Kraków"]}, {"name": "company_name", "values": ["Eventy Sp. z o.o."]}]
+    graph.leads["L600"] = data
+    c = as_user(crm.USERS[0]["id"])
+    post_hook(c, leadgen("L600"))
+    t = crm.ProductTestLead.query.filter_by(meta_lead_id="L600").one()
+    html = c.get("/crm/testy-produktow").get_data(as_text=True)
+    assert "Miasto" in html and "Kraków" in html and "Eventy Sp. z o.o." in html
+    c.post(f"/crm/testy-produktow/{t.id}/przenies")
+    lead = crm.db.session.get(crm.Lead, t.converted_lead_id)
+    assert lead.company == "Eventy Sp. z o.o." and lead.contact_name == "Anna Testowa" and lead.location == "Kraków"
+    assert "Miasto: Kraków" in lead.notes and "Firma: Eventy Sp. z o.o." in lead.notes
+    assert "E-mail:" not in lead.notes, "kontakt jest w polach leada, nie dubluje się w notatkach"
+
+
 def test_connect_page_board_only(graph):
     board = [u for u in crm.USERS if crm.team_role(u)["key"] == "zarzad"]
     others = [u for u in crm.USERS if crm.team_role(u)["key"] != "zarzad"]

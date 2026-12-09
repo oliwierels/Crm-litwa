@@ -41,6 +41,10 @@ META_FIELD_LABELS = {
     "post_code": "Kod pocztowy", "street_address": "Adres", "company_name": "Firma", "job_title": "Stanowisko",
     "date_of_birth": "Data urodzenia", "gender": "Płeć",
 }
+# pola kontaktu pokazane osobno (imię, e-mail, telefon) — reszta odpowiedzi, także standardowych (miasto, firma…),
+# jest widoczna w zakładce, w powiadomieniu i w notatkach przeniesionego leada
+META_CONTACT_KEYS = ("full_name", "first_name", "last_name", "email", "work_email", "phone_number",
+                     "work_phone_number", "phone")
 
 
 class ProductTestLead(db.Model):
@@ -243,7 +247,7 @@ def meta_save_lead(data):
         received_at=datetime.utcnow(), status="nowy")
     db.session.add(t)
     db.session.flush()
-    own = [a for a in answers if a["pole"] not in META_FIELD_LABELS]
+    own = [a for a in answers if a["pole"] not in META_CONTACT_KEYS]
     who = t.full_name or t.email or t.phone or "bez danych kontaktowych"
     notify(None, "produkt", f"🧪 Nowy lead z testu: {t.product} — {who}",
            " · ".join(f"{a['pytanie']} {a['odpowiedz']}" for a in own if a["odpowiedz"])[:1000]
@@ -506,7 +510,7 @@ def crm_product_tests():
     return render_template(
         "crm/testy_produktow.html", user=user, rows=rows, counts=counts, product=product, status=status,
         statuses=META_STATUSES, st=meta_leads_status(), msg=msg, board=_pt_is_board(user), to_local=to_local,
-        field_keys=set(META_FIELD_LABELS), health_fmt=lambda ts: health.fmt(health.parse(ts)),
+        field_keys=set(META_CONTACT_KEYS), health_fmt=lambda ts: health.fmt(health.parse(ts)),
         callback=(public_base_url() or request.host_url.rstrip("/")) + url_for("meta_leads_webhook"),
         status_counts={k: ProductTestLead.query.filter_by(status=k).count() for k in META_STATUSES})
 
@@ -605,11 +609,13 @@ def product_test_to_lead(t, user):
             + (f", kampania „{t.campaign_name}”" if t.campaign_name else "") + (f", reklama „{t.ad_name}”" if t.ad_name else "")
             + (f", {t.platform}" if t.platform else "") + (f", {when:%d.%m.%Y %H:%M}" if when else ""))
     lines = [head] + [f"{a.get('pytanie')}: {a.get('odpowiedz')}" for a in answers
-                      if a.get("pole") not in META_FIELD_LABELS and a.get("odpowiedz")]
+                      if a.get("pole") not in META_CONTACT_KEYS and a.get("odpowiedz")]
     if t.notes:
         lines.append(f"Notatka z testu: {t.notes}")
-    lead = Lead(company=(t.full_name or t.email or t.phone or f"{t.product} — lead z Meta")[:200],
-                contact_name=t.full_name, contact_email=t.email, contact_phone=t.phone,
+    firm = _meta_pick([a for a in answers if isinstance(a, dict)], "company_name")
+    city = _meta_pick([a for a in answers if isinstance(a, dict)], "city")
+    lead = Lead(company=(firm or t.full_name or t.email or t.phone or f"{t.product} — lead z Meta")[:200],
+                contact_name=t.full_name, contact_email=t.email, contact_phone=t.phone, location=city[:200] or None,
                 source=f"Meta – {t.product} (test)"[:100], notes="\n".join(lines), market=meta_market(),
                 stage="Nowy", assigned_to=user["id"])
     if t.status in ("w_kontakcie", "oferta"):  # kontakt już był — lead nie wpada do alarmu „bez kontaktu”
