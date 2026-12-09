@@ -36,7 +36,7 @@ class Notice(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
     user_id = db.Column(db.Integer, index=True)
     lead_id = db.Column(db.Integer, index=True)
-    kind = db.Column(db.String(20))  # win | lost | reply | clean | info | blocked
+    kind = db.Column(db.String(20))  # win | lost | reply | clean | info | blocked | produkt (zgłoszenie z testu produktu)
     title = db.Column(db.String(300))
     body = db.Column(db.Text)
     read_at = db.Column(db.DateTime)
@@ -90,6 +90,8 @@ def crm_notice_open(nid):
         db.session.commit()
         if n.lead_id:
             return redirect(url_for("crm_lead_detail", lead_id=n.lead_id))
+        if n.kind == "produkt" and "crm_product_tests" in app.view_functions:
+            return redirect(url_for("crm_product_tests"))
     return redirect(url_for("crm_dashboard"))
 
 

@@ -74,6 +74,23 @@
   </table>
   {% endif %}
 
+  {% set meta = meta_leads_status() if meta_leads_status is defined else {} %}
+  {% if meta.on %}
+  <h3 style="margin:18px 0 6px;font-size:15px">Leady z Meta (Testy produktów)</h3>
+  <table style="width:100%;font-size:12.5px">
+    <tr style="border-top:1px solid var(--border)">
+      <td style="width:28px;padding:6px 0">{{ '🔴' if meta.failing or meta.missing else '🟢' }}</td>
+      <td style="padding:6px 8px 6px 0;white-space:nowrap"><b><a href="{{ url_for('crm_product_tests') }}#stan">Webhook i pobieranie</a></b></td>
+      <td style="padding:6px 0;color:var(--muted)">
+        ostatnie powiadomienie: {{ health_fmt(meta.webhook_at) if meta.webhook_at else 'jeszcze nie było' }} ·
+        ostatnie pobranie: {{ health_fmt(meta.fetch_at) if meta.fetch_at else 'jeszcze nie było' }}
+        {% if meta.missing %}<br><span style="color:var(--red)">Brakuje w Railway: {{ meta.missing|map(attribute=0)|join(', ') }}</span>{% endif %}
+        {% if meta.failing %}<br><span style="color:var(--red)">{{ health_fmt(meta.errors[0].at) }} — {{ meta.errors[0].text }}</span>{% endif %}
+      </td>
+    </tr>
+  </table>
+  {% endif %}
+
   {% if r.log %}
   <h3 style="margin:18px 0 6px;font-size:15px">Historia</h3>
   <ul style="margin:0 0 0 18px;font-size:12.5px;color:var(--muted)">

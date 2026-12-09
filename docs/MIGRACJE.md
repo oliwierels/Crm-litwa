@@ -48,3 +48,34 @@ ALTER TABLE mail_tasks DROP COLUMN checked_at, DROP COLUMN check_note;
 Sprawy zamknięte przez agenta mają `done_how = 'zrobione — widać w poczcie'`; przywrócenie wszystkich naraz:
 `UPDATE mail_tasks SET status = 'open', done_at = NULL, done_how = 'przywrócona ręcznie' WHERE done_how = 'zrobione — widać w poczcie';`
 
+## Testy produktów (leady z formularzy Meta)
+
+Nowa tabela `product_test_leads` (tworzy ją `db.create_all()` przy starcie — w obu CRM, w CRM LT/DE zostaje pusta, bo bez
+zmiennych `META_*` funkcja jest wyłączona). Kod: `parts/testy_produktow.py`, widok `templates/crm/testy_produktow.html`.
+
+| Kolumna | Typ | Do czego |
+|---|---|---|
+| id | INTEGER | klucz |
+| product | VARCHAR(80) | produkt (Glambot, z `META_FORM_PRODUCTS` albo „Inny”) |
+| market | VARCHAR(2) | rynek (pl) |
+| meta_lead_id | VARCHAR(40), UNIQUE | id leada w Meta — brak duplikatów |
+| meta_form_id, form_name | VARCHAR(40), VARCHAR(300) | formularz Meta |
+| ad_name, campaign_name, platform | VARCHAR(300), VARCHAR(300), VARCHAR(20) | reklama, kampania, fb / ig |
+| full_name, email, phone | VARCHAR(200), VARCHAR(200), VARCHAR(60) | dane kontaktowe |
+| answers | TEXT (JSON) | wszystkie `field_data` z polskimi nazwami pytań |
+| meta_created_at, received_at | TIMESTAMP | kiedy wypełniono formularz / kiedy wpadło do CRM |
+| status | VARCHAR(20) | nowy / w_kontakcie / oferta / odrzucony / przeniesiony |
+| notes | TEXT | notatka zespołu |
+| converted_lead_id | INTEGER | lead utworzony przyciskiem „Przenieś do leadów” |
+
+Ustawienia w `app_settings` (klucze `meta_leads_*`: błędy, ostatni webhook / pobranie, formularze, strona, subskrypcja,
+ponowienia). Powiadomienia w dzwonku: `notices.kind = 'produkt'`. Leady przeniesione do lejka to zwykłe wiersze `leads`
+(źródło „Meta – … (test)”) — cofnięcie ich nie usuwa.
+
+Cofnięcie (najpierw wdrożyć poprzednią wersję kodu albo usunąć zmienne `META_*` z Railway):
+
+```sql
+DROP TABLE product_test_leads;
+DELETE FROM app_settings WHERE key LIKE 'meta_leads%';
+DELETE FROM notices WHERE kind = 'produkt';
+```

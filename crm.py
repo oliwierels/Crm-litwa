@@ -9084,6 +9084,7 @@ _include("formularze")
 _include("raporty_dnia")
 _include("pracownicy_ai")
 _include("pracownicy_ai_zlecenia")
+_include("testy_produktow")
 
 with app.app_context():
     db.create_all()

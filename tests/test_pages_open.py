@@ -74,3 +74,20 @@ def test_every_page_opens(app, offline):
             if r.status_code != 200:
                 bad.append(f"/crm/leads/{lead.id} ({lead.stage}) → {r.status_code}")
         assert not bad, f"rynek {market or 'pl'}: " + "; ".join(bad)
+
+
+def test_product_tests_page_opens_offline(app, offline, monkeypatch):
+    """Testy produktów (tylko z META_*): zakładka i „Stan CRM” otwierają się także, gdy Meta nie odpowiada — błąd widać
+    w zakładce; bez zmiennych META_* zakładki nie ma (404)."""
+    for k in ("META_PAGE_TOKEN", "META_APP_SECRET", "META_VERIFY_TOKEN"):
+        monkeypatch.setenv(k, "test")
+    crm.AppSetting.query.filter(crm.AppSetting.key.like("meta_leads%")).delete(synchronize_session=False)
+    crm.db.session.commit()
+    for market in MARKETS:
+        c = client(market)
+        r = c.get("/crm/testy-produktow")
+        assert r.status_code == 200 and "brak połączenia" in r.get_data(as_text=True), market
+        assert c.get("/crm/stan").status_code == 200
+    for k in ("META_PAGE_TOKEN", "META_APP_SECRET", "META_VERIFY_TOKEN"):
+        monkeypatch.delenv(k)
+    assert client(MARKETS[0]).get("/crm/testy-produktow").status_code == 404
