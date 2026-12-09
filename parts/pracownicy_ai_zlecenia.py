@@ -328,8 +328,8 @@ def aiw_action_items(workers):
     if not by_id:
         return []
     items = []
-    for n in (AiWorkerNeed.query.filter(AiWorkerNeed.worker_id.in_(by_id), AiWorkerNeed.status == "otwarte")
-              .order_by(AiWorkerNeed.blocking.desc(), AiWorkerNeed.id)):
+    for n in aiw_unique_needs(AiWorkerNeed.query.filter(AiWorkerNeed.worker_id.in_(by_id), AiWorkerNeed.status == "otwarte")
+                              .order_by(AiWorkerNeed.blocking.desc(), AiWorkerNeed.id)):
         items.append({"order": 0 if n.blocking else 3, "icon": "⛔" if n.blocking else "🙋", "need": n,
                       "worker": by_id[n.worker_id], "text": n.title, "sub": n.why or "",
                       "url": url_for("crm_ai_worker", wid=n.worker_id) + f"#potrzeba-{n.id}"})
@@ -476,6 +476,7 @@ def crm_ai_worker(wid):
 @app.route("/crm/pracownicy/<int:wid>/ustawienia", methods=["POST"])
 def crm_ai_worker_settings(wid):
     w, f, user = _aiw_or_404(wid), request.form, get_current_user(request)
+    old_box = aiw_box_id(w)
     w.name = (f.get("name") or w.name).strip()[:80] or w.name
     w.role = (f.get("role") or "").strip()[:4000] or None
     w.rules = (f.get("rules") or "").replace("\r\n", "\n").strip()[:20000] or None
@@ -498,6 +499,9 @@ def crm_ai_worker_settings(wid):
     aiw_set_cfg(w, rozgrzewka=f.get("rozgrzewka") == "1", start=_aiw_int(f.get("rozgrzewka_start"), cfg["start"], 1, 200),
                 krok=_aiw_int(f.get("rozgrzewka_krok"), cfg["krok"], 0, 100), skrzynka=box,
                 nadawca=(f.get("nadawca") or "").strip()[:80])
+    if aiw_box_id(w) != old_box:  # inna skrzynka nadawcy → rozgrzewka od początku (jej reputacja jest osobna)
+        aiw_set_cfg(w, rozgrzewka_od=datetime.utcnow().isoformat(timespec="seconds"))
+        aiw_log(w, "system", f"Nowa skrzynka nadawcy ({aiw_box_id(w)}) — rozgrzewka od {aiw_cfg(w)['start']} maili dziennie.")
     aiw_log(w, "system", f"Ustawienia zmienione przez {user['name']}")
     db.session.commit()
     return redirect(url_for("crm_ai_worker", wid=w.id, tab="ustawienia", msg="Zapisano ustawienia."))
@@ -679,7 +683,10 @@ def crm_ai_worker_need(wid, nid):
     action = request.form.get("action")
     n.answer = (request.form.get("answer") or "").strip()[:4000] or n.answer
     if action in ("zrobione", "pominiete"):
-        n.status, n.resolved_at, n.resolved_by = action, datetime.utcnow(), user["id"]
+        # ta sama potrzeba w innych zleceniach (bliźniaki) — załatwiona tym samym kliknięciem
+        for x in [n] + AiWorkerNeed.query.filter(AiWorkerNeed.worker_id == w.id, AiWorkerNeed.status == "otwarte",
+                                                 AiWorkerNeed.title == n.title, AiWorkerNeed.id != n.id).all():
+            x.status, x.resolved_at, x.resolved_by, x.answer = action, datetime.utcnow(), user["id"], n.answer
         aiw_log(w, "potrzeba", f"{'✓ Zrobione' if action == 'zrobione' else '↷ Pomijamy'} ({user['name']}): {n.title}"
                 + (f" — {n.answer}" if n.answer else ""))
     elif action == "otworz":

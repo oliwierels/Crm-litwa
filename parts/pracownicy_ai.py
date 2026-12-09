@@ -47,7 +47,7 @@ AIW_NEED_WHO = {"czlowiek": "Człowiek", "crm": "CRM / ustawienie", "pracownik":
 AIW_SEED_KEY = "ai_workers_seeded"
 AIW_CFG_KEY = "ai_worker_cfg:{}"
 AIW_BOUNCE_KEY = "ai_worker_bounce_seen:{}"
-AIW_CFG_DEFAULTS = {"rozgrzewka": True, "start": 8, "krok": 4, "skrzynka": "", "nadawca": ""}
+AIW_CFG_DEFAULTS = {"rozgrzewka": True, "start": 8, "krok": 4, "skrzynka": "", "nadawca": "", "rozgrzewka_od": ""}
 # odbicia (zły adres): po 5 odbiciach w 7 dniach i ≥ 8% wysłanych pracownik sam się wstrzymuje (reputacja skrzynki)
 AIW_BOUNCE_PAUSE_MIN, AIW_BOUNCE_PAUSE_RATE = 5, 0.08
 _AIW_BOUNCE_FROM = re.compile(r"^(mailer-daemon|mailerdaemon|mail-daemon|postmaster)@", re.I)
@@ -254,6 +254,11 @@ def aiw_sender(w):
             or owner["name"], "email": box, "phone": owner.get("phone") or "", "avatar": owner.get("avatar", "")}
 
 
+def aiw_box_id(w):
+    """Skrzynka, z której naprawdę wychodzą maile pracownika (własna albo opiekuna) — rozgrzewka liczy się per skrzynka."""
+    return ((aiw_cfg(w).get("skrzynka") or "").strip() or aiw_owner(w).get("email") or f"user:{w.sender_id}").lower()
+
+
 def aiw_own_mailbox_problem(w):
     """Własna skrzynka ustawiona, ale bez hasła — inaczej _smtp_send po cichu wysłałby ze wspólnej skrzynki."""
     box = (aiw_cfg(w).get("skrzynka") or "").strip()
@@ -271,9 +276,14 @@ def aiw_daily_cap(w, today_start=None):
     if not cfg.get("rozgrzewka"):
         return cap
     today_start = today_start or _aiw_day_start_utc()
-    rows = (db.session.query(AiWorkerLog.created_at).filter(
+    q = db.session.query(AiWorkerLog.created_at).filter(
         AiWorkerLog.worker_id == w.id, AiWorkerLog.kind.in_(("mail_out", "oferta")), AiWorkerLog.cold.is_(True),
-        AiWorkerLog.created_at < today_start).all())
+        AiWorkerLog.created_at < today_start)
+    try:  # po zmianie skrzynki rozgrzewka od nowa — dni wysyłki starej skrzynki nie rozgrzewają nowej
+        q = q.filter(AiWorkerLog.created_at >= datetime.fromisoformat(cfg["rozgrzewka_od"])) if cfg.get("rozgrzewka_od") else q
+    except (TypeError, ValueError):
+        pass
+    rows = q.all()
     days = len({to_local(r[0]).date() for r in rows})
     return min(cap, max(1, int(cfg.get("start") or 1)) + max(0, int(cfg.get("krok") or 0)) * days)
 
@@ -281,20 +291,39 @@ def aiw_daily_cap(w, today_start=None):
 # ---------- potrzeby (przygotowanie przed startem i prośby pracownika) ----------
 
 def aiw_add_need(w, title, why=None, kind="inne", who="czlowiek", blocking=False, source="agent", brief_id=None):
-    """Nowa potrzeba (bez duplikatów: ta sama otwarta potrzeba pracownika nie powstaje drugi raz)."""
+    """Nowa potrzeba (bez duplikatów w obrębie zlecenia). Ta sama potrzeba w dwóch zleceniach to dwa wiersze — każde
+    zlecenie czeka na swoją blokadę; człowiek załatwia je jednym kliknięciem (crm_ai_worker_need zamyka bliźniaki)."""
     title = str(title or "").strip()[:300]
     if not title:
         return None
-    same = AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte", title=title).first()
+    same = AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte", title=title, brief_id=brief_id).first()
     if same:
+        if blocking and not same.blocking:
+            same.blocking = True
         return same
+    twin = AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte", title=title).first()
     n = AiWorkerNeed(worker_id=w.id, brief_id=brief_id, source=source, title=title,
                      why=str(why or "").strip()[:4000] or None, kind=kind if kind in AIW_NEED_KINDS else "inne",
                      who=who if who in AIW_NEED_WHO else "czlowiek", blocking=bool(blocking))
     db.session.add(n)
     db.session.flush()
-    aiw_log(w, "potrzeba", f"{'⛔ ' if n.blocking else ''}{title}" + (f" — {n.why}" if n.why else ""))
+    if twin is None:  # bliźniak z innego zlecenia jest już w dzienniku
+        aiw_log(w, "potrzeba", f"{'⛔ ' if n.blocking else ''}{title}" + (f" — {n.why}" if n.why else ""))
     return n
+
+
+def aiw_unique_needs(needs):
+    """Otwarte potrzeby do pokazania: ta sama potrzeba z kilku zleceń raz (blokująca, jeśli któraś blokuje)."""
+    out, seen = [], {}
+    for n in needs:
+        key = (n.worker_id, n.title)
+        if key in seen:
+            if n.blocking and not seen[key].blocking:
+                out[out.index(seen[key])] = seen[key] = n
+            continue
+        seen[key] = n
+        out.append(n)
+    return out
 
 
 def aiw_need_brief(n):
@@ -1078,8 +1107,8 @@ def aiw_brief(w):
         "cele_poza_zleceniami": [aiw_goal_info(g) for g in AiWorkerGoal.query.filter_by(
             worker_id=w.id, brief_id=None, status="aktywny").order_by(AiWorkerGoal.id)],
         "potrzeby": {
-            "otwarte": [aiw_need_brief(n) for n in AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte")
-                        .order_by(AiWorkerNeed.id)],
+            "otwarte": [aiw_need_brief(n) for n in aiw_unique_needs(
+                AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte").order_by(AiWorkerNeed.id))],
             "zalatwione_ostatnio": [aiw_need_brief(n) for n in AiWorkerNeed.query.filter(
                 AiWorkerNeed.worker_id == w.id, AiWorkerNeed.status != "otwarte",
                 AiWorkerNeed.resolved_at >= datetime.utcnow() - timedelta(days=7)).order_by(AiWorkerNeed.id)]},

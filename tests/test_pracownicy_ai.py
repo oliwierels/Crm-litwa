@@ -390,6 +390,13 @@ def test_warmup_bounces_needs_and_own_mailbox(app, sent, monkeypatch):
                                        created_at=datetime.utcnow() - timedelta(days=1)))
     crm.db.session.commit()
     assert crm.aiw_daily_cap(w) == 12, "po dniu wysyłki +4"
+    crm.app.test_client().post(f"/crm/pracownicy/{w.id}/ustawienia", data={
+        "rozgrzewka": "1", "skrzynka": "nowa@outreach-test.pl", "max_per_day": "15", "min_gap_min": "1"})
+    assert crm.aiw_daily_cap(w) == 8, "nowa skrzynka: rozgrzewka od początku (dni starej skrzynki się nie liczą)"
+    crm.app.test_client().post(f"/crm/pracownicy/{w.id}/ustawienia", data={
+        "rozgrzewka": "1", "skrzynka": "nowa@outreach-test.pl", "max_per_day": "15", "min_gap_min": "1", "name": "Test 2"})
+    assert crm.aiw_daily_cap(w) == 8 and crm.aiw_cfg(w)["rozgrzewka_od"], "zapis bez zmiany skrzynki nic nie psuje"
+    crm.aiw_set_cfg(w, skrzynka="", rozgrzewka_od="")
     crm.aiw_set_cfg(w, rozgrzewka=False)
     assert crm.aiw_daily_cap(w) == 15
     # odbicia: zwrotka serwera z adresem firmy → „zły adres”; 5 odbić i ≥ 8% → pracownik sam się wstrzymuje
@@ -428,6 +435,32 @@ def test_warmup_bounces_needs_and_own_mailbox(app, sent, monkeypatch):
     monkeypatch.setenv(f"SMTP_PASS_PRACOWNIK{w.id}", "haslo")
     assert crm.aiw_send_mail(w, t, "Dzień dobry", "Treść")["ok"]
     assert sent[-1]["sender"]["email"] == "outreach@outreach-test.pl" and sent[-1]["sender"]["full_name"] == "Zespół 33Bots"
+
+
+def test_shared_blocker_holds_every_brief(app, monkeypatch):
+    """Ta sama blokująca potrzeba w dwóch zleceniach: żadne nie rusza, dopóki jej nie załatwią; jedno kliknięcie zamyka obie."""
+    monkeypatch.setattr(crm, "aiw_crm_needs", lambda w: [])
+    w, _g = worker(approved=False)
+    need = {"co": "Osobna skrzynka do outreachu", "dlaczego": "reputacja", "rodzaj": "skrzynka", "kto": "czlowiek",
+            "blokuje": True}
+    b1 = crm.AiWorkerBrief.query.filter_by(worker_id=w.id).one()
+    b2 = crm.AiWorkerBrief(worker_id=w.id, idea="Hotele", title="Hotele", status="gotowe")
+    crm.db.session.add(b2)
+    for b in (b1, b2):
+        b.status, b.plan = "gotowe", json.dumps({"cele": [], "przygotowanie": [need]})
+    crm.db.session.commit()
+    crm.aiw_approve_brief(b1, crm.USERS[0])
+    crm.aiw_approve_brief(b2, crm.USERS[0])
+    crm.db.session.commit()
+    assert b1.status == "przygot" and b2.status == "przygot", "drugie zlecenie nie rusza obok niezałatwionej blokady"
+    rows = crm.AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte").all()
+    assert sorted(n.brief_id for n in rows) == sorted([b1.id, b2.id])
+    with crm.app.test_request_context():
+        assert len([a for a in crm.aiw_action_items([w]) if a.get("need")]) == 1, "w „Czeka na Was” raz"
+    assert len(crm.aiw_brief(w)["potrzeby"]["otwarte"]) == 1
+    crm.app.test_client().post(f"/crm/pracownicy/{w.id}/potrzeba/{rows[0].id}", data={"action": "zrobione", "answer": "Jest"})
+    assert crm.AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte").count() == 0
+    assert b1.status == "zatwierdzone" and b2.status == "zatwierdzone"
 
 
 def test_mcp_endpoint_only_worker_tools(app, sent, monkeypatch):
