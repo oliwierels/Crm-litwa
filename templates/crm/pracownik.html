@@ -281,13 +281,21 @@ details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accen
     </div>
   </div>
 
-  <div class="panel">
+  <div class="panel" id="podlaczenie">
     <div class="panel-header"><i class="bi bi-plug"></i> Podłączenie agenta</div>
     <div class="panel-body">
-      <div class="aw-hint" style="margin-bottom:8px">Agent (Claude, Managed Agents) uruchamiany według harmonogramu łączy się z tym konektorem.
-        Widzi tylko narzędzia tego pracownika. Sekret: nagłówek <code>Authorization: Bearer &lt;MCP_SECRET&gt;</code>{% if not mcp_on %} — <b>MCP_SECRET nie jest ustawiony w Railway</b>{% endif %}.</div>
+      <div class="aw-hint" style="margin-bottom:8px">Agent (Claude, Managed Agents) uruchamiany według harmonogramu łączy się z tym konektorem
+        z <b>kluczem tego pracownika</b> (nagłówek <code>Authorization: Bearer &lt;klucz&gt;</code>). Klucz otwiera tylko narzędzia
+        tego pracownika — nie innych pracowników i nie zwykły konektor CRM.</div>
       <label>Adres konektora</label>
       <div class="aw-pre" style="margin-bottom:10px">{{ mcp_url }}</div>
+      <details style="margin-bottom:10px">
+        <summary class="aw-hint" style="cursor:pointer">🔑 Pokaż klucz pracownika</summary>
+        <div class="aw-pre" style="margin-top:6px;word-break:break-all">{{ token }}</div>
+        <form method="post" action="{{ url_for('crm_ai_worker_token', wid=w.id) }}" style="margin-top:6px" onsubmit="return confirm('Wygenerować nowy klucz? Stary przestanie działać od razu.')">
+          <button class="btn btn-ghost btn-sm" type="submit">Nowy klucz</button>
+        </form>
+      </details>
       <label>Instrukcja agenta (system prompt)</label>
       <div class="aw-pre">{{ prompt }}</div>
     </div>

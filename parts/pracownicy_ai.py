@@ -17,8 +17,9 @@
 #   narzuconego formatu (zapisz_artefakt). Strony i pliki otwierają się w piaskownicy (bez dostępu do CRM).
 # - lista firm (opcjonalna — gdy zlecenie dotyczy kontaktu z firmami): etapy nowa → napisano → odpowiedź →
 #   zainteresowana → oferta → umowa (albo odmowa / nie kontaktować); zainteresowana firma dostaje leada w CRM.
-# - agent (Claude w Managed Agents, pilotaż od stycznia) łączy się przez osobny konektor /mcp-pracownik/<id> (ten sam
-#   MCP_SECRET w nagłówku) i widzi TYLKO narzędzia pracownika (aiw_tools) — bez zwykłego send_email, bez zmian w leadach.
+# - agent (Claude w Managed Agents, pilotaż od stycznia) łączy się przez osobny konektor /mcp-pracownik/<id> z WŁASNYM
+#   kluczem pracownika (aiw_token — nie MCP_SECRET) i widzi TYLKO narzędzia pracownika (aiw_tools): bez zwykłego
+#   send_email, bez zmian w leadach, bez dostępu do innych pracowników i do zwykłego konektora /mcp/<osoba>.
 # - LinkedIna pracownik nie obsługuje (regulamin LinkedIna zabrania botów) — przygotowuje wiadomości dla człowieka.
 # Opis dla ludzi i plan pilotażu: docs/PRACOWNICY_AI.md.
 import base64 as _aiw_b64
@@ -1082,17 +1083,30 @@ def aiw_tool(w, name, inp):
     return {"error": f"nieznane narzędzie {name}"}
 
 
+AIW_TOKEN_KEY = "ai_worker_token:{}"
+
+
+def aiw_token(w, renew=False):
+    """Własny klucz konektora pracownika (w ustawieniach CRM). Działa TYLKO na /mcp-pracownik/<jego id> — nie otwiera
+    innych pracowników ani zwykłego konektora /mcp/<osoba> (tam jest MCP_SECRET), więc agent nie obejdzie limitów."""
+    key = AIW_TOKEN_KEY.format(w.id)
+    token = None if renew else get_setting(key)
+    if not token:
+        token = "aiw_" + secrets.token_urlsafe(32)
+        set_setting(key, token)
+        db.session.commit()
+    return token
+
+
 @app.route("/mcp-pracownik/<int:wid>", methods=["POST", "GET", "DELETE"])
 def mcp_ai_worker(wid):
-    """Konektor MCP jednego pracownika AI — tylko jego narzędzia. Sekret jak /mcp/<osoba>: nagłówek z MCP_SECRET."""
-    configured = os.environ.get("MCP_SECRET", "").strip()
-    if not configured:
-        abort(404)
-    if not _mcp_secret_ok(_mcp_header_secret(), configured):
-        return jsonify({"error": "Brak albo zły sekret konektora — wyślij nagłówek Authorization: Bearer <MCP_SECRET>"}), 401
+    """Konektor MCP jednego pracownika AI — tylko jego narzędzia, tylko z jego własnym kluczem (nagłówek Bearer)."""
     w = db.session.get(AiWorker, wid)
-    if w is None:
-        abort(404)
+    given = _mcp_header_secret()
+    stored = get_setting(AIW_TOKEN_KEY.format(wid)) if w is not None else None
+    if w is None or not stored or not _mcp_secret_ok(given, stored):
+        return jsonify({"error": "Brak albo zły klucz pracownika — wyślij nagłówek Authorization: Bearer <klucz z karty "
+                                 "pracownika w CRM>"}), 401
     if request.method != "POST":
         return "", 405
     payload = request.get_json(silent=True)

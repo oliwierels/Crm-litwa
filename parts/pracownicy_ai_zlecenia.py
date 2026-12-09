@@ -242,7 +242,7 @@ def crm_ai_worker(wid):
         icons=AIW_LOG_ICONS, sent_today=aiw_sent_today(w), sent_all_today=aiw_sent_today(w, cold_only=False),
         time_problem=aiw_time_problem(w), fixed_rules=aiw_fixed_rules(w), sender=sender, mailbox_ok=bool(login),
         prompt=aiw_agent_prompt(w), mcp_url=request.host_url.rstrip("/") + url_for("mcp_ai_worker", wid=w.id),
-        mcp_on=bool(os.environ.get("MCP_SECRET", "").strip()), ai_on=_ai_client() is not None, msg=request.args.get("msg"),
+        token=aiw_token(w), ai_on=_ai_client() is not None, msg=request.args.get("msg"),
         artifacts=AiWorkerArtifact.query.filter_by(worker_id=w.id).order_by(AiWorkerArtifact.updated_at.desc()).all(),
         linkedin=AiWorkerLog.query.filter_by(worker_id=w.id, kind="linkedin", done=False)
         .order_by(AiWorkerLog.id.desc()).limit(30).all(),
@@ -281,6 +281,16 @@ def crm_ai_worker_status(wid):
         aiw_log(w, "system", f"{'▶ Uruchomiony' if new == 'pracuje' else '⏸ Wstrzymany'} przez {user['name']}")
         db.session.commit()
     return redirect(url_for("crm_ai_worker", wid=w.id))
+
+
+@app.route("/crm/pracownicy/<int:wid>/klucz", methods=["POST"])
+def crm_ai_worker_token(wid):
+    """Nowy klucz konektora pracownika — stary przestaje działać od razu (agenta trzeba przepiąć na nowy)."""
+    w, user = _aiw_or_404(wid), get_current_user(request)
+    aiw_token(w, renew=True)
+    aiw_log(w, "system", f"🔑 Nowy klucz konektora ({user['name']}) — stary nie działa.")
+    db.session.commit()
+    return redirect(url_for("crm_ai_worker", wid=w.id, msg="Nowy klucz gotowy — wpisz go w agencie.") + "#podlaczenie")
 
 
 @app.route("/crm/pracownicy/<int:wid>/cel/<int:gid>", methods=["POST"])

@@ -62,8 +62,10 @@ od tego miejsca widzi ją cały zespół.
 
 ## Konektor agenta
 
-`/mcp-pracownik/<id>` z nagłówkiem `Authorization: Bearer <MCP_SECRET>` (ten sam sekret co zwykły konektor).
-Agent widzi tylko narzędzia swojego pracownika: `moje_zadanie`, `lista_firm`, `dodaj_firmy`, `zmien_firme`,
+`/mcp-pracownik/<id>` z nagłówkiem `Authorization: Bearer <klucz pracownika>`. Każdy pracownik ma **własny klucz**
+(karta pracownika → Podłączenie agenta → 🔑, „Nowy klucz” unieważnia stary). Klucz otwiera tylko konektor tego
+pracownika — nie innych pracowników i nie zwykły konektor `/mcp/<osoba>` (ten ma `MCP_SECRET`), więc agent nie obejdzie
+limitów ani weryfikatora. Agent widzi tylko narzędzia swojego pracownika: `moje_zadanie`, `lista_firm`, `dodaj_firmy`, `zmien_firme`,
 `nowe_odpowiedzi`, `wyslij_mail`, `wycena`, `wyslij_oferte`, `zapisz_wpis` (raport / notatka / LinkedIn),
 `zapisz_postep`, `zapisz_artefakt`, `moje_artefakty`, `pobierz_artefakt`. Nie ma zwykłego `send_email`, `update_lead`.
 Adres konektora i instrukcja agenta (system prompt) są na karcie pracownika. W zwykłym konektorze: `ai_workers`
@@ -80,7 +82,7 @@ Pracownik nie wysyła nic na LinkedInie (regulamin LinkedIna, pkt 8.2, zabrania 
    i zatwierdź plan. Sprawdź nadawcę (skrzynka z hasłem SMTP w Railway).
 2. Prawnik: pierwszy mail do firmy bez wcześniejszej zgody — art. 398 Prawa komunikacji elektronicznej (zgoda na
    marketing bezpośredni, także B2B). Jego odpowiedź wpisz jako odpowiedź na pytanie Claude'a / uwagę do planu.
-3. Agent w Claude Managed Agents (beta): model + instrukcja z karty pracownika, serwer MCP = adres konektora (sekret
-   w vault), narzędzia MCP z polityką `always_allow` (limity i weryfikator są w CRM), web search i sandbox z kodem
+3. Agent w Claude Managed Agents (beta): model + instrukcja z karty pracownika, serwer MCP = adres konektora (klucz
+   pracownika w vault), narzędzia MCP z polityką `always_allow` (limity i weryfikator są w CRM), web search i sandbox z kodem
    włączone, **scheduled deployment** (np. dni robocze 9:20 i 13:20 czasu polskiego) i **budżet sesji** w USD.
 4. „▶ Uruchom” na karcie pracownika. Codziennie: dziennik, raport, artefakty; „⏸ Wstrzymaj” zatrzymuje wszystko od razu.

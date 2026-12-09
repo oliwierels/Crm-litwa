@@ -80,7 +80,9 @@ def target(w, email, company="Agencja", **kw):
     return added[0]
 
 
-def call(wid, name, args=None, headers=BEARER):
+def call(wid, name, args=None, headers=None):
+    if headers is None:  # domyślnie własny klucz tego pracownika
+        headers = {"Authorization": f"Bearer {crm.aiw_token(crm.db.session.get(crm.AiWorker, wid))}"}
     return crm.app.test_client().post(f"/mcp-pracownik/{wid}", headers=headers, json={
         "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args or {}}})
 
@@ -348,10 +350,18 @@ def test_mcp_endpoint_only_worker_tools(app, sent, monkeypatch):
     monkeypatch.setenv("MCP_SECRET", SECRET)
     monkeypatch.delenv("CRM_PASSWORD", raising=False)
     w, _g = worker()
+    other, _ = worker(name="Inny")
+    mine = {"Authorization": f"Bearer {crm.aiw_token(w)}"}
+    assert crm.aiw_token(w).startswith("aiw_") and crm.aiw_token(w) != crm.aiw_token(other)
     assert call(w.id, "moje_zadanie", headers={}).status_code == 401
     assert call(w.id, "moje_zadanie", headers={"Authorization": "Bearer zly"}).status_code == 401
-    assert call(999999, "moje_zadanie").status_code == 404
-    tools = crm.app.test_client().post(f"/mcp-pracownik/{w.id}", headers=BEARER,
+    assert call(w.id, "moje_zadanie", headers=BEARER).status_code == 401, "MCP_SECRET nie otwiera pracownika"
+    assert call(other.id, "moje_zadanie", headers=mine).status_code == 401, "klucz jednego pracownika nie otwiera innego"
+    assert call(999999, "moje_zadanie", headers=mine).status_code == 401
+    regular = crm.app.test_client().post("/mcp/oliwier", headers=mine, json={
+        "jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    assert regular.status_code == 401, "klucz pracownika nie otwiera zwykłego konektora (send_email bez limitów)"
+    tools = crm.app.test_client().post(f"/mcp-pracownik/{w.id}", headers=mine,
                                        json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json["result"]["tools"]
     names = {t["name"] for t in tools}
     assert {"moje_zadanie", "wyslij_mail", "nowe_odpowiedzi", "dodaj_firmy", "zapisz_wpis", "zapisz_artefakt",
@@ -365,7 +375,6 @@ def test_mcp_endpoint_only_worker_tools(app, sent, monkeypatch):
     tid = added["dodane"][0]["id"]
     r = call(w.id, "wyslij_mail", {"firma_id": tid, "temat": "Dzień dobry", "tresc": "Krótko o robotach."})
     assert not r.json["result"]["isError"] and sent[-1]["to"] == "e1@agencja-test.pl"
-    other, _ = worker(name="Inny")
     t_other = target(other, "obcy@agencja-test.pl")
     assert result(call(w.id, "wyslij_mail", {"firma_id": t_other.id, "temat": "x", "tresc": "y"}))["error"]
     assert result(call(w.id, "zapisz_wpis", {"typ": "raport", "tekst": "Dzień 1: 1 mail."}))["ok"]
@@ -373,6 +382,50 @@ def test_mcp_endpoint_only_worker_tools(app, sent, monkeypatch):
     crm.db.session.commit()
     assert "wstrzymany" in result(call(w.id, "dodaj_firmy", {"firmy": [{"firma": "X"}]}))["error"]
     assert result(call(w.id, "moje_zadanie"))["STOP"]
+    old = crm.aiw_token(w)
+    crm.app.test_client().post(f"/crm/pracownicy/{w.id}/klucz")
+    assert crm.aiw_token(w) != old and call(w.id, "moje_zadanie", headers={"Authorization": f"Bearer {old}"}).status_code == 401
+
+
+class FakeSMTP:
+    raw = []
+
+    def __init__(self, host, port, timeout=None):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def starttls(self):
+        pass
+
+    def login(self, user, pwd):
+        pass
+
+    def sendmail(self, sender, to, raw):
+        FakeSMTP.raw.append(raw)
+
+
+def test_cold_mail_unsubscribe_header_has_real_address(app, checker, monkeypatch):
+    """Prawdziwy _smtp_send (bez sieci): {login} w List-Unsubscribe zamienia się na adres skrzynki nadawcy."""
+    import email
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_USER", "biuro@example.com")
+    monkeypatch.setenv("SMTP_PASS", "haslo")
+    for u in crm.USERS:
+        monkeypatch.delenv(f"SMTP_PASS_{u['name'].upper()}", raising=False)
+    monkeypatch.setattr(crm.smtplib, "SMTP", FakeSMTP)
+    monkeypatch.setattr(crm, "_imap_save_sent", lambda *a, **k: None)
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: WORK_TIME)
+    FakeSMTP.raw.clear()
+    w, _g = worker(name="Nagłówki")
+    t = target(w, "naglowek@agencja-test.pl")
+    assert crm.aiw_send_mail(w, t, "Dzień dobry", "Krótko o robotach.\nZ pozdrowieniami")["ok"]
+    msg = email.message_from_bytes(FakeSMTP.raw[-1])
+    assert msg["List-Unsubscribe"] == "<mailto:biuro@example.com?subject=NIE>"
 
 
 def test_pages_and_assistant_tool(app, monkeypatch):
