@@ -630,6 +630,10 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
     ('logistyka', 'Logistyka', 'truck', url_for('crm_logistics'), 0, '', '', [], ep in ['crm_logistics', 'crm_operator_jobs', 'crm_job']),
     ('kampanie', 'Kampanie', 'megaphone', url_for('crm_campaigns'), campaigns_running or 0, 'var(--green)', 'Trwające kampanie', [],
       ep in ['crm_campaigns', 'crm_campaign', 'crm_campaign_new']),
+  ] + ([
+    ('pracownicy', 'Pracownicy AI', 'robot', url_for('crm_ai_workers'), aiw_working_count(), 'var(--green)', 'Pracownicy AI w pracy', [],
+      ep.startswith('crm_ai_worker')),
+  ] if has_route('crm_ai_workers') else []) + [
     ('zespol', 'Zespół', 'people', url_for('crm_team'), tb.todo + (tb.unread if tb.on else 0), 'var(--accent)',
       'Raporty dnia do uzupełnienia, zlecone Ci zadania i nieprzeczytane raporty', ([
         ('Raport dnia', url_for('crm_day_report'), ep in ['crm_day_report', 'crm_day_report_day', 'crm_day_report_view'], tb.todo),
@@ -658,7 +662,7 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
   </div>
   <nav>
     {% for sid, label, icon, href, count, color, hint, tabs, active in data_sections %}
-    {% if sid in ('kampanie', 'zespol') and loop.index0 and data_sections[loop.index0 - 1][0] not in ('kampanie', 'zespol') %}<div class="nav-sep"></div>{% endif %}
+    {% if sid in ('kampanie', 'pracownicy', 'zespol') and loop.index0 and data_sections[loop.index0 - 1][0] not in ('kampanie', 'pracownicy', 'zespol') %}<div class="nav-sep"></div>{% endif %}
     <a href="{{ href }}" class="nav-link {{ 'active' if active }}" {{ 'aria-current=page' if active }}>
       <i class="bi bi-{{ icon }}"></i> <span class="nav-label">{{ label }}</span>
       {% if count %}<span class="nav-count" style="--c:{{ color }}" title="{{ hint }}">{{ count }}</span>{% endif %}

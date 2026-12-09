@@ -4,8 +4,8 @@
 
 - **Firmowy ciemny motyw domyślnie** (barwy z ofert PDF 33bots: tło #0A0C10, panele #15171C, akcent #2F6FE0 / #7FA8F5,
   nagłówki Poppins), jasny jednym kliknięciem: ☀ / 🌙 na pasku u góry (albo w menu konta); wybór zostaje w przeglądarce.
-- **Menu: jedna pozycja na sekcję** (Mój dzień, Leady, Poczta, Oferty, Customer Journey, Kalendarz, Logistyka, Kampanie,
-  Zespół, Raporty, System); strony sekcji są zakładkami u góry strony (np. Leady: Tablica / Lista / Do obdzwonienia /
+- **Menu: jedna pozycja na sekcję** (Mój dzień, Leady, Kalkulator, Poczta, Oferty, Customer Journey, Kalendarz, Logistyka,
+  Kampanie, Pracownicy AI, Zespół, Raporty, System); strony sekcji są zakładkami u góry strony (np. Leady: Tablica / Lista / Do obdzwonienia /
   Z ClickUp / Duplikaty).
 - **Szukajka Ctrl+K** (albo „/”): leady po firmie, osobie, telefonie, mailu + strony + akcje.
 - **Dzwonek** 🔔: przypomnienia, które nie blokują pracy (raport dnia, strażnik, „czy ktoś oddzwaniał?”, leady czekające

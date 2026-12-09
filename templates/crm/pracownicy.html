@@ -1,0 +1,101 @@
+{% extends "crm/base.html" %}
+{% block title %}Pracownicy AI – {{ crm_brand }}{% endblock %}
+{% block page_title %}🤖 Pracownicy AI{% endblock %}
+{% block topbar_actions %}
+{% if workers|selectattr('status', 'equalto', 'pracuje')|list %}
+<form method="post" action="{{ url_for('crm_ai_workers_stop') }}" style="display:inline" onsubmit="return confirm('Wstrzymać wszystkich pracowników AI? Nic już nie wyślą, dopóki ktoś ich nie uruchomi.')">
+  <button class="btn btn-danger btn-sm" type="submit">⏸ Wstrzymaj wszystkich</button>
+</form>
+{% endif %}
+<form method="post" action="{{ url_for('crm_ai_worker_new') }}" style="display:inline">
+  <button class="btn btn-primary btn-sm" type="submit">＋ Nowy pracownik</button>
+</form>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+.aw-intro { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; line-height: 1.6; max-width: 960px; }
+.aw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.aw-card { display: block; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); text-decoration: none; color: inherit; }
+a.aw-card:hover { border-color: var(--accent); }
+.aw-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.aw-av { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-size: 18px; flex: none; }
+.aw-av.check { background: var(--green-soft); color: var(--green); }
+.aw-name { font-weight: 650; font-size: 15px; flex: 1; min-width: 0; }
+.aw-badge { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 10px; white-space: nowrap; }
+.aw-pracuje { background: var(--green-soft); color: var(--green); }
+.aw-wstrzymany { background: var(--yellow-soft); color: var(--yellow); }
+.aw-role { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-bottom: 10px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.aw-brief { font-size: 12.5px; margin-bottom: 6px; display: flex; gap: 6px; align-items: baseline; }
+.aw-brief span:last-child { color: var(--muted); white-space: nowrap; margin-left: auto; font-size: 11.5px; }
+.aw-goal { margin-bottom: 9px; }
+.aw-goal-t { font-size: 12.5px; display: flex; gap: 8px; justify-content: space-between; margin-bottom: 4px; }
+.aw-bar { height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
+.aw-bar span { display: block; height: 100%; background: var(--accent); }
+.aw-stats { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); }
+.aw-stats b { color: var(--text); font-size: 14px; margin-right: 3px; }
+.aw-fix { font-size: 12px; color: var(--muted); padding: 6px 0; border-top: 1px solid var(--border); white-space: pre-wrap; max-height: 5.5em; overflow: hidden; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="aw-intro">
+  Pracownik AI dostaje <b>zlecenia</b>: opisujesz albo dyktujesz pomysł, Claude dopytuje o szczegóły i układa zadania,
+  umiejętności i zasady — pracownik dostaje je dopiero po zatwierdzeniu. Potem działa sam i z dużą swobodą: szuka,
+  pisze, odpisuje, wycenia, wysyła oferty, tworzy w CRM raporty, tabele i grafiki. Każdy mail i ofertę przed wysyłką
+  czyta <b>weryfikator</b>, a twardych limitów (godziny, liczba maili, „nie kontaktować”, klienci zespołu) pilnuje CRM.
+  <b>Pilotaż od stycznia</b> — do tego czasu pracownicy są wstrzymani i nic nie wysyłają.
+</div>
+<div class="aw-grid">
+  {% for w in workers %}{% set i = info[w.id] %}
+  <a class="aw-card" href="{{ url_for('crm_ai_worker', wid=w.id) }}">
+    <div class="aw-head">
+      <span class="aw-av"><i class="bi bi-robot"></i></span>
+      <span class="aw-name">{{ w.name }}</span>
+      <span class="aw-badge aw-{{ w.status }}">{{ '▶ pracuje' if w.status == 'pracuje' else '⏸ wstrzymany' }}</span>
+    </div>
+    <div class="aw-role">{{ w.role or 'Bez opisu stanowiska.' }}</div>
+    {% for z in i.zlecenia if z.status != 'zakonczone' %}
+    <div class="aw-brief"><span>📋</span><span>{{ z.tytul }}</span><span>{{ {'szkic': 'szkic', 'opracowanie': 'Claude opracowuje', 'pytania': 'pytania', 'gotowe': 'plan do zatwierdzenia', 'zatwierdzone': 'w realizacji'}.get(z.status, z.status) }}</span></div>
+    {% else %}
+    <div class="muted" style="font-size:12.5px;margin-bottom:8px">Brak zleceń.</div>
+    {% endfor %}
+    {% for g in i.cele if g.status == 'aktywny' %}
+    <div class="aw-goal">
+      <div class="aw-goal-t"><span>🎯 {{ g.cel }}</span><span class="muted">{{ g.zrobione }}/{{ g.ile }}</span></div>
+      <div class="aw-bar"><span style="width:{{ g.procent }}%"></span></div>
+    </div>
+    {% endfor %}
+    {% set c = i.firmy_wg_etapu %}
+    <div class="aw-stats">
+      {% if c.values()|sum %}<span><b>{{ c.values()|sum }}</b>firm</span>
+      <span><b>{{ c.odpowiedz + c.zainteresowana + c.oferta + c.umowa }}</b>odpisało</span>
+      <span><b>{{ c.zainteresowana + c.oferta + c.umowa }}</b>zainteresowanych</span>{% endif %}
+      <span><b>{{ i.wyslane_dzis }}</b>maili dziś</span>
+      <span><b>{{ i.artefakty }}</b>artefaktów</span>
+      {% if i.korekty_dzis %}<span><b>{{ i.korekty_dzis }}</b>do poprawki</span>{% endif %}
+    </div>
+  </a>
+  {% else %}
+  <div class="muted" style="font-size:13px">Nie ma jeszcze pracowników. Kliknij „Nowy pracownik”.</div>
+  {% endfor %}
+
+  <div class="aw-card">
+    <div class="aw-head">
+      <span class="aw-av check"><i class="bi bi-shield-check"></i></span>
+      <span class="aw-name">Weryfikator</span>
+      <span class="aw-badge aw-pracuje">zawsze przed wysyłką</span>
+    </div>
+    <div class="aw-role">Czyta każdy mail i każdą ofertę pracowników, zanim wyjdzie: fakty, ceny z kalkulatora, adresat,
+      język, podpis, zasady zlecenia, ton. Błąd — nic nie wychodzi, pracownik dostaje uwagi i poprawia.
+      Gdy weryfikator nie działa, wysyłka czeka.</div>
+    <div class="aw-stats" style="margin-top:0;margin-bottom:8px">
+      <span><b>{{ checker.przepuszczone }}</b>przepuścił (7 dni)</span>
+      <span><b>{{ checker.do_poprawki }}</b>odesłał do poprawki</span>
+    </div>
+    {% for r in checker.ostatnie_korekty %}
+    <div class="aw-fix">✏️ {{ names.get(r.worker_id, '') }} · {{ to_local(r.created_at).strftime('%d.%m %H:%M') }} — {{ r.text }}</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

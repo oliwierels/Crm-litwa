@@ -3602,6 +3602,14 @@ ASSISTANT_TOOLS = [
             "days": {"type": "integer", "description": "Ile ostatnich dni (7–370, domyślnie 60)"}}, "required": []},
     },
     {
+        "name": "ai_workers",
+        "description": "Pracownicy AI (zakładka Pracownicy AI): każdy z celami i postępem (np. 4/10 agencji "
+                       "zainteresowanych), status (pracuje / wstrzymany), firmy wg etapu (nowa, napisano, odpowiedź, "
+                       "zainteresowana, oferta, umowa, odmowa, nie kontaktować), maile dziś i ostatnie wpisy z dziennika. "
+                       "worker_id = jeden pracownik dokładnie (40 wpisów i jego raporty). Tylko odczyt.",
+        "input_schema": {"type": "object", "properties": {"worker_id": {"type": "integer"}}, "required": []},
+    },
+    {
         "name": "crm_health",
         "description": "Strażnik CRM: czy wszystko działa. Stan każdego pracownika w tle (poczta każdej skrzynki, import "
                        "z ClickUp, przenoszenie leadów z CRM PL i wygranych do PL, Customer Journey, przegląd poczty, "
@@ -3873,6 +3881,8 @@ def _assistant_execute(name, inp, user):
     import json as _json
     if name == "team_reports":
         return _json.dumps(team_tool(inp, user), ensure_ascii=False, default=str), None
+    if name == "ai_workers":  # parts/pracownicy_ai.py
+        return _json.dumps(ai_workers_tool(inp, user), ensure_ascii=False, default=str), None
     if name == "crm_health":
         if inp.get("refresh"):
             health_check_pass(diag=False, fix=False)
@@ -9072,6 +9082,8 @@ _include("silnik_porzadku")
 _include("blitzkrieg_dane")
 _include("formularze")
 _include("raporty_dnia")
+_include("pracownicy_ai")
+_include("pracownicy_ai_zlecenia")
 
 with app.app_context():
     db.create_all()

@@ -114,7 +114,7 @@ def test_menu_sections_tabs_and_bell(client, lead):
     html = client.get("/crm/leads?view=list").get_data(as_text=True)
     assert 'class="subnav"' in html and ">Tablica<" in html and ">Duplikaty<" in html, "Leady: zakładki sekcji"
     assert 'class="bell-wrap"' in html and 'id="palBg"' in html and "crmCelebrate" in html
-    assert html.count('class="nav-link') <= 12, "płaskie menu: jedna pozycja na sekcję"
+    assert html.count('class="nav-link') <= 13, "płaskie menu: jedna pozycja na sekcję"  # 13. — Pracownicy AI
 
 
 def test_direct_leads_from_mail_and_form_stand_out(client):

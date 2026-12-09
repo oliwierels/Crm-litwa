@@ -1,0 +1,227 @@
+{% extends "crm/base.html" %}
+{% block title %}{{ b.title or 'Zlecenie' }} – {{ w.name }}{% endblock %}
+{% block page_title %}📋 {{ b.title or 'Nowe zlecenie' }}{% endblock %}
+{% block topbar_actions %}
+<a href="{{ url_for('crm_ai_worker', wid=w.id) }}#zlecenia" class="btn btn-secondary btn-sm">← {{ w.name }}</a>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+.zl { max-width: 980px; display: flex; flex-direction: column; gap: 16px; }
+.zl-steps { display: flex; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.zl-steps span { padding: 3px 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+.zl-steps span.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.zl-steps span.done { color: var(--green); }
+.zl-pre { white-space: pre-wrap; font-size: 13px; line-height: 1.6; }
+.zl-hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.zl-q { margin-bottom: 14px; }
+.zl-q label { font-size: 13px; color: var(--text); font-weight: 600; margin-bottom: 6px; line-height: 1.5; }
+.zl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.zl-task { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 10px; background: var(--panel2); }
+.zl-task h4 { margin: 0 0 6px; font-size: 14px; }
+.zl-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+.zl ul { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.zl-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.zl-tbl td, .zl-tbl th { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; text-align: left; }
+.zl-tbl th { font-size: 11px; color: var(--muted); font-weight: 600; }
+.zl-err { color: var(--red); font-size: 13px; }
+.zl-wait { display: flex; gap: 10px; align-items: center; font-size: 14px; color: var(--accent); }
+.zl-bar { height: 7px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+.zl-bar span { display: block; height: 100%; background: var(--accent); }
+.aw-mic.rec { color: var(--red); border-color: var(--red); }
+.aw-msg { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; background: var(--accent-soft); border: 1px solid var(--border); }
+</style>
+{% endblock %}
+
+{% block content %}
+{% set order = ['szkic', 'pytania', 'gotowe', 'zatwierdzone'] %}
+{% set cur = 'pytania' if b.status == 'opracowanie' and rounds and not plan else ('gotowe' if b.status == 'opracowanie' and plan else ('szkic' if b.status == 'opracowanie' else ('zatwierdzone' if b.status == 'zakonczone' else b.status))) %}
+<div class="zl">
+  {% if msg %}<div class="aw-msg">{{ msg }}</div>{% endif %}
+  <div class="zl-steps">
+    {% for s, label in [("szkic", "1. Pomysł"), ("pytania", "2. Pytania Claude'a"), ("gotowe", "3. Plan"), ("zatwierdzone", "4. W realizacji")] %}
+    <span class="{{ 'on' if s == cur else ('done' if order.index(s) < order.index(cur)) }}">{{ label }}</span>
+    {% endfor %}
+    {% if b.status == 'zakonczone' %}<span>Zakończone</span>{% endif %}
+  </div>
+  {% if b.error %}<div class="zl-err">⚠ {{ b.error }}</div>{% endif %}
+  {% if not ai_on and b.status in ('szkic', 'pytania', 'gotowe') %}<div class="zl-err">⚠ Brak ANTHROPIC_API_KEY w Railway — Claude nie opracuje zlecenia.</div>{% endif %}
+
+  {% if b.status == 'opracowanie' %}
+  <div class="panel"><div class="panel-body">
+    {% if stale %}
+    <div class="zl-err" style="margin-bottom:10px">Opracowanie zostało przerwane (np. restart CRM).</div>
+    <button class="btn btn-primary btn-sm" type="button" onclick="zlRun({mode: 'retry'}, this)">Spróbuj ponownie</button>
+    {% else %}
+    <div class="zl-wait"><span class="spinner"></span> Claude opracowuje zlecenie… strona odświeży się sama.</div>
+    <script>setTimeout(() => location.reload(), 5000);</script>
+    {% endif %}
+  </div></div>
+  {% endif %}
+
+  <div class="panel">
+    <div class="panel-header"><i class="bi bi-chat-square-text"></i> Pomysł</div>
+    <div class="panel-body">
+      {% if b.status == 'szkic' %}
+      <form id="zl-idea-form" method="post" action="{{ url_for('crm_ai_worker_brief_save', wid=w.id, bid=b.id) }}">
+        <label>Tytuł (opcjonalnie — Claude zaproponuje)</label>
+        <input type="text" name="title" value="{{ b.title or '' }}" maxlength="200" style="margin-bottom:10px">
+        <label>Opisz albo podyktuj, co pracownik ma osiągnąć — swoimi słowami</label>
+        <textarea id="zl-idea" name="idea" rows="8">{{ b.idea }}</textarea>
+        <div class="zl-row">
+          <button class="btn btn-secondary btn-sm aw-mic" type="button" data-target="zl-idea" onclick="awDictate(this)">🎤 Dyktuj</button>
+          <button class="btn btn-secondary btn-sm" type="submit">Zapisz</button>
+          <button class="btn btn-primary btn-sm" type="button" onclick="zlRun({mode: 'start', idea: document.getElementById('zl-idea').value}, this)">✨ Opracuj z Claude'em</button>
+        </div>
+        <div class="zl-hint" style="margin-top:8px">Claude napisze, jak to rozumie, dopyta o szczegóły, a potem ułoży zadania z umiejętnościami i zasadami, cele, ryzyka i pomysły. Nic nie trafia do pracownika przed zatwierdzeniem.</div>
+      </form>
+      {% else %}
+      <div class="zl-pre">{{ b.idea }}</div>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if b.understanding %}
+  <div class="panel">
+    <div class="panel-header"><i class="bi bi-lightbulb"></i> Jak Claude to rozumie</div>
+    <div class="panel-body"><div class="zl-pre">{{ b.understanding }}</div></div>
+  </div>
+  {% endif %}
+
+  {% set past = rounds if b.status != 'pytania' else rounds[:-1] %}
+  {% if past %}
+  <details class="panel">
+    <summary class="panel-header" style="cursor:pointer"><i class="bi bi-list-check"></i> Ustalenia ({{ past|length }} {{ 'runda' if past|length == 1 else 'rundy' }} pytań)</summary>
+    <div class="panel-body">
+      {% for r in past %}{% set ans = r.odpowiedzi or [] %}
+      {% for q in r.pytania %}
+      <div class="zl-q"><div style="font-weight:600;font-size:13px">{{ q }}</div>
+        <div class="zl-pre muted">{{ ans[loop.index0] if loop.index0 < ans|length and ans[loop.index0] else '(bez odpowiedzi)' }}</div></div>
+      {% endfor %}{% endfor %}
+    </div>
+  </details>
+  {% endif %}
+
+  {% if b.status == 'pytania' and rounds %}
+  <div class="panel">
+    <div class="panel-header"><i class="bi bi-question-circle"></i> Pytania Claude'a (runda {{ rounds|length }} z {{ max_rounds }})</div>
+    <div class="panel-body">
+      <form id="zl-answers">
+        {% for q in rounds[-1].pytania %}
+        <div class="zl-q">
+          <label for="odp_{{ loop.index0 }}">{{ q }}</label>
+          <textarea id="odp_{{ loop.index0 }}" name="odp_{{ loop.index0 }}" rows="2"></textarea>
+          <button class="btn btn-ghost btn-sm aw-mic" type="button" data-target="odp_{{ loop.index0 }}" onclick="awDictate(this)" style="margin-top:4px">🎤</button>
+        </div>
+        {% endfor %}
+        <div class="zl-row">
+          <button class="btn btn-primary btn-sm" type="button" onclick="zlRun({mode: 'answers', form: 'zl-answers'}, this)">Wyślij odpowiedzi</button>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="zlRun({mode: 'plan', form: 'zl-answers'}, this)">Bez dalszych pytań — plan teraz</button>
+        </div>
+        <div class="zl-hint" style="margin-top:6px">Na pytanie, na które nie znasz odpowiedzi, wpisz „nie wiem” — Claude zapisze wtedy zasadę ostrożności.</div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if plan %}
+  <div class="panel">
+    <div class="panel-header"><i class="bi bi-diagram-3"></i> Plan{% if b.status == 'gotowe' %} — do zatwierdzenia{% endif %}</div>
+    <div class="panel-body">
+      {% if plan.cel_glowny %}<div class="zl-sub" style="margin-top:0">Cel główny</div><div class="zl-pre">{{ plan.cel_glowny }}</div>{% endif %}
+
+      {% if plan.cele %}
+      <div class="zl-sub">Cele (mierzalne)</div>
+      {% if goals %}
+        {% for g in goals %}{% set gi = goal_info(g) %}
+        <div style="margin-bottom:10px;font-size:13px">🎯 <b>{{ g.title }}</b> — {{ gi.zrobione }}/{{ gi.ile }}{% if g.deadline %} · do {{ g.deadline.strftime('%d.%m.%Y') }}{% endif %}
+          <div class="zl-hint">{{ g.details or '' }} · liczy: {{ gi.liczy }}</div>
+          <div class="zl-bar"><span style="width:{{ gi.procent }}%"></span></div></div>
+        {% endfor %}
+      {% else %}
+      <table class="zl-tbl"><tr><th>Cel</th><th>Ile</th><th>Jak mierzyć</th><th>Liczy</th><th>Termin</th></tr>
+        {% for c in plan.cele %}<tr><td>{{ c.tytul }}</td><td>{{ c.ile }}</td><td>{{ c.jak_mierzyc }}</td>
+          <td>{{ ('CRM: firmy na etapie „' ~ stage_labels.get(c.etap_firmy, c.etap_firmy) ~ '”') if c.etap_firmy else 'pracownik' }}</td><td>{{ c.termin or '—' }}</td></tr>{% endfor %}
+      </table>
+      {% endif %}
+      {% endif %}
+
+      {% if plan.zadania %}
+      <div class="zl-sub">Zadania, umiejętności i zasady</div>
+      {% for z in plan.zadania %}
+      <div class="zl-task">
+        <h4>{{ loop.index }}. {{ z.tytul }}</h4>
+        <div class="zl-pre">{{ z.opis }}</div>
+        {% if z.umiejetnosci %}<div class="zl-sub">Umiejętności — jak robić to dobrze</div><div class="zl-pre">{{ z.umiejetnosci }}</div>{% endif %}
+        {% if z.zasady %}<div class="zl-sub">Zasady</div><ul>{% for r in z.zasady %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+        {% if z.rezultat %}<div class="zl-sub">Rezultat</div><div class="zl-pre">{{ z.rezultat }}</div>{% endif %}
+      </div>
+      {% endfor %}
+      {% endif %}
+
+      {% if plan.zasady %}<div class="zl-sub">Zasady całego zlecenia</div><ul>{% for r in plan.zasady %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      {% if plan.ryzyka %}
+      <div class="zl-sub">Ryzyka i jak je ograniczamy</div>
+      <table class="zl-tbl">{% for r in plan.ryzyka %}<tr><td style="width:40%">⚠ {{ r.ryzyko }}</td><td>{{ r.jak_ograniczamy }}</td></tr>{% endfor %}</table>
+      {% endif %}
+      {% if plan.pomysly %}<div class="zl-sub">Pomysły do przetestowania (swoboda pracownika)</div><ul>{% for r in plan.pomysly %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      {% if plan.artefakty %}<div class="zl-sub">Artefakty w CRM</div><ul>{% for r in plan.artefakty %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+      {% if plan.raportowanie %}<div class="zl-sub">Raportowanie</div><div class="zl-pre">{{ plan.raportowanie }}</div>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if b.status == 'gotowe' %}
+  <div class="panel">
+    <div class="panel-body">
+      <form method="post" action="{{ url_for('crm_ai_worker_brief_approve', wid=w.id, bid=b.id) }}" onsubmit="return confirm('Zatwierdzić plan? {{ w.name }} dostanie to zlecenie i będzie je realizować sam, gdy jest uruchomiony.')">
+        <button class="btn btn-primary" type="submit">✅ Zatwierdź i przekaż — {{ w.name }}</button>
+      </form>
+      <form id="zl-revise" style="margin-top:16px">
+        <label>Albo napisz, co poprawić — Claude przerobi plan</label>
+        <textarea id="zl-feedback" name="feedback" rows="3" placeholder="np. dodaj zasadę: rabat dla agencji najwyżej 10%; mniej maili dziennie; więcej uwagi na Kraków"></textarea>
+        <div class="zl-row">
+          <button class="btn btn-secondary btn-sm aw-mic" type="button" data-target="zl-feedback" onclick="awDictate(this)">🎤 Dyktuj</button>
+          <button class="btn btn-secondary btn-sm" type="button" onclick="zlRun({mode: 'revise', form: 'zl-revise'}, this)">✨ Popraw plan</button>
+        </div>
+      </form>
+      {% if feedback %}<div class="zl-hint" style="margin-top:10px">Wcześniejsze uwagi: {{ feedback|join(' · ') }}</div>{% endif %}
+    </div>
+  </div>
+  {% elif b.status == 'zatwierdzone' %}
+  <div class="zl-row">
+    <span class="zl-hint">Zatwierdzone {{ to_local(b.approved_at).strftime('%d.%m.%Y %H:%M') if b.approved_at else '' }} — {{ w.name }} pracuje według tego planu.</span>
+    <form method="post" action="{{ url_for('crm_ai_worker_brief_finish', wid=w.id, bid=b.id) }}" onsubmit="return confirm('Zakończyć zlecenie? Pracownik przestanie nad nim pracować.')">
+      <button class="btn btn-ghost btn-sm" type="submit">⏹ Zakończ zlecenie</button>
+    </form>
+  </div>
+  {% endif %}
+  <div id="zl-msg" class="zl-hint"></div>
+</div>
+
+<script>
+async function zlRun(opts, btn) {
+  const msg = document.getElementById('zl-msg');
+  const fd = opts.form ? new FormData(document.getElementById(opts.form)) : new FormData();
+  fd.set('mode', opts.mode);
+  if (opts.idea !== undefined) fd.set('idea', opts.idea);
+  btn.disabled = true;
+  msg.textContent = '✨ Claude opracowuje… (zwykle do minuty)';
+  try {
+    const r = await fetch('{{ url_for('crm_ai_worker_brief_process', wid=w.id, bid=b.id) }}', {method: 'POST', body: fd, headers: {'X-Requested-With': 'fetch'}});
+    const start = await r.json();
+    if (!r.ok || start.error) throw new Error(start.error || 'nie udało się zacząć');
+    for (let i = 0; i < 120; i++) {
+      await new Promise(res => setTimeout(res, 2500));
+      const job = await (await fetch(start.poll, {headers: {'X-Requested-With': 'fetch'}})).json();
+      if (job.status === 'pending') continue;
+      if (job.status === 'error') throw new Error(job.error || 'Claude nie odpowiedział');
+      location.reload();
+      return;
+    }
+    location.reload();
+  } catch (e) { msg.textContent = '⚠️ ' + e.message; btn.disabled = false; }
+}
+</script>
+{% include "crm/_dyktowanie.html" %}
+{% endblock %}

@@ -1,0 +1,30 @@
+{# Dyktowanie do pola tekstowego (rozpoznawanie mowy przeglądarki: Chrome, Edge, Safari). Przycisk:
+   <button type="button" data-target="id-pola" onclick="awDictate(this)">🎤 Dyktuj</button>. Bez obsługi — przycisk znika. #}
+<script>
+(function () {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!R) { document.querySelectorAll('[onclick^="awDictate"]').forEach(b => b.style.display = 'none'); return; }
+  let rec = null, btnOn = null;
+  window.awDictate = function (btn) {
+    if (rec) { rec.stop(); return; }
+    const box = document.getElementById(btn.dataset.target);
+    if (!box) return;
+    rec = new R();
+    rec.lang = '{{ "lt-LT" if ui_lang is defined and ui_lang == "lt" else "pl-PL" }}';
+    rec.continuous = true;
+    rec.interimResults = false;
+    btnOn = btn; btn.classList.add('rec'); btn.dataset.label = btn.textContent; btn.textContent = '⏹ Zatrzymaj';
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          const t = e.results[i][0].transcript.trim();
+          box.value = (box.value && !/\s$/.test(box.value) ? box.value + ' ' : box.value) + t;
+        }
+      }
+    };
+    rec.onend = () => { if (btnOn) { btnOn.classList.remove('rec'); btnOn.textContent = btnOn.dataset.label; } rec = null; btnOn = null; };
+    rec.onerror = () => rec && rec.stop();
+    rec.start();
+  };
+})();
+</script>

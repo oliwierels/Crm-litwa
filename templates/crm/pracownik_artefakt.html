@@ -1,0 +1,41 @@
+{% extends "crm/base.html" %}
+{% block title %}{{ a.title }} – {{ w.name }}{% endblock %}
+{% block page_title %}🗂️ {{ a.title }}{% endblock %}
+{% block topbar_actions %}
+<a href="{{ url_for('crm_ai_worker_artifact_raw', wid=w.id, aid=a.id) }}" class="btn btn-secondary btn-sm" target="_blank" rel="noopener">⬇ Otwórz / pobierz</a>
+<a href="{{ url_for('crm_ai_worker', wid=w.id) }}#artefakty" class="btn btn-secondary btn-sm">← {{ w.name }}</a>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+.ar-meta { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; line-height: 1.6; }
+.ar-pre { white-space: pre-wrap; font-size: 13.5px; line-height: 1.6; }
+.ar-frame { width: 100%; height: 78vh; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+.ar-img { max-width: 100%; border-radius: var(--radius); border: 1px solid var(--border); background: #fff; }
+.ar-tbl { border-collapse: collapse; font-size: 12.5px; }
+.ar-tbl td { padding: 5px 9px; border: 1px solid var(--border); vertical-align: top; }
+.ar-tbl tr:first-child td { font-weight: 650; background: var(--panel2); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="ar-meta">
+  {{ a.kind or 'artefakt' }} · wersja {{ a.version }} · zmieniony {{ to_local(a.updated_at).strftime('%d.%m.%Y %H:%M') }}
+  · {{ (size / 1024)|round(1) }} KB{% if a.filename %} · {{ a.filename }}{% endif %}
+  {% if a.description %}<br>{{ a.description }}{% endif %}
+</div>
+{% if a.fmt == 'html' %}
+  {# piaskownica: bez allow-same-origin — strona pracownika nie widzi CRM (ciasteczka, API) #}
+  <iframe class="ar-frame" sandbox="allow-scripts allow-popups" referrerpolicy="no-referrer" srcdoc="{{ a.content }}"></iframe>
+{% elif a.fmt == 'csv' and table %}
+  <div class="panel"><div class="panel-body" style="overflow:auto">
+    <table class="ar-tbl">{% for row in table %}<tr>{% for c in row %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table>
+  </div></div>
+{% elif a.fmt == 'file' and (a.mime or '').startswith('image/') %}
+  <img class="ar-img" src="{{ url_for('crm_ai_worker_artifact_raw', wid=w.id, aid=a.id) }}" alt="{{ a.title }}">
+{% elif a.fmt == 'file' %}
+  <div class="panel"><div class="panel-body">Plik {{ a.mime }} — „Otwórz / pobierz” u góry.</div></div>
+{% else %}
+  <div class="panel"><div class="panel-body"><div class="ar-pre">{{ a.content }}</div></div></div>
+{% endif %}
+{% endblock %}

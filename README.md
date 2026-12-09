@@ -59,6 +59,14 @@ Ten sam kod co w CRM PL (`team.py`, `parts/raporty_dnia.py`) — opis w README C
   w CRM PL; tu działa zlecanie zadań (menu → Zespół), rangi i liczby dnia z tego CRM (także narzędzie `team_reports`),
 - rangi zapisują się w bazie tego CRM osobno — zmianę rangi trzeba zrobić w obu CRM.
 
+## 🤖 Pracownicy AI (menu → Pracownicy AI)
+
+Ten sam kod co w CRM PL (`parts/pracownicy_ai.py`, opis i kroki przed pilotażem: `docs/PRACOWNICY_AI.md`): pracownik
+pracuje według zleceń opracowanych z Claude'em (pomysł → pytania → plan z zadaniami, umiejętnościami i zasadami →
+zatwierdzenie), tworzy artefakty, a każdy mail i ofertę przed wysyłką czyta weryfikator; limity (godziny, maile
+dziennie, odstępy, „nie kontaktować”, klienci zespołu) pilnuje kod. Tu nie ma przykładowego „Pracownika 1” — nowy pracownik pisze w języku
+rynku wybranego na karcie (LT / DE). Każdy startuje wstrzymany.
+
 ## Następny krok ustawia człowiek (od 23.11.2026)
 
 Ten sam kod co w CRM PL (`parts/nastepny_krok.py`): CRM nie dodaje już zadań sam; karta aktywnego leada bez zadania
