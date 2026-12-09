@@ -537,8 +537,17 @@ def test_pages_and_assistant_tool(app, monkeypatch):
     c.post(f"/crm/pracownicy/{w.id}/status", data={"status": "pracuje"})
     assert w.status == "pracuje" and crm.aiw_working_count() >= 1
     page = c.get(f"/crm/pracownicy/{w.id}").get_data(as_text=True)
-    assert "Agencja A" in page and "/mcp-pracownik/" in page and "Zasady stałe" in page
-    assert "Brak zatwierdzonego zlecenia" in page and "Nowe zlecenie" in page and "Dyktuj" in page
+    assert "Brak zatwierdzonego zlecenia" in page and "Czeka na Ciebie" in page and "Cele" in page
+    assert "Agencja A" not in page and "/mcp-pracownik/" not in page, "przegląd bez tabel i konfiguracji"
+    tabs = {k: c.get(f"/crm/pracownicy/{w.id}?tab={k}") for k, _ in crm.AIW_TABS}
+    assert all(r.status_code == 200 for r in tabs.values())
+    assert "Agencja A" in tabs["firmy"].get_data(as_text=True)
+    assert "&#39;napisano&#39;" not in tabs["firmy"].get_data(as_text=True), "etapy pracownika nie psują formularza leada"
+    assert "/mcp-pracownik/" in tabs["ustawienia"].get_data(as_text=True) and "Zasady stałe" in tabs["ustawienia"].get_data(as_text=True)
+    assert "Nowe zlecenie" in tabs["zlecenia"].get_data(as_text=True) and "Dyktuj" in tabs["zlecenia"].get_data(as_text=True)
+    assert "Ustawienia zmienione" in tabs["dziennik"].get_data(as_text=True)
+    assert c.get(f"/crm/pracownicy/{w.id}?tab=firmy&etap=napisano").status_code == 200
+    assert c.get(f"/crm/pracownicy/{w.id}?tab=dziennik&grupa=problemy").status_code == 200
     nav = c.get("/crm/blitzkrieg").get_data(as_text=True)
     assert 'href="/crm/pracownicy"' in nav and "Pracownicy AI" in nav, "pozycja w menu"
     c.post("/crm/pracownicy/stop")

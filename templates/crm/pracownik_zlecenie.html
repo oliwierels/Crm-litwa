@@ -2,7 +2,7 @@
 {% block title %}{{ b.title or 'Zlecenie' }} – {{ w.name }}{% endblock %}
 {% block page_title %}📋 {{ b.title or 'Nowe zlecenie' }}{% endblock %}
 {% block topbar_actions %}
-<a href="{{ url_for('crm_ai_worker', wid=w.id) }}#zlecenia" class="btn btn-secondary btn-sm">← {{ w.name }}</a>
+<a href="{{ url_for('crm_ai_worker', wid=w.id, tab='zlecenia') }}" class="btn btn-secondary btn-sm">← {{ w.name }}</a>
 {% endblock %}
 
 {% block extra_head %}

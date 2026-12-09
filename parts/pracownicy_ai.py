@@ -619,11 +619,18 @@ def aiw_check_goals(w):
 def aiw_goal_info(g):
     done = aiw_goal_progress(g)
     left = (g.deadline - to_local(datetime.utcnow()).date()).days if g.deadline else None
+    # tempo od powstania celu i prognoza: ile dni do celu przy obecnym tempie (zdąży przed terminem?)
+    age_days = max(1.0, (datetime.utcnow() - (g.created_at or datetime.utcnow())).total_seconds() / 86400)
+    per_day = done / age_days
+    rest = max(0, (g.target_count or 0) - done)
+    eta = (-(-rest // per_day) if per_day > 0 else None) if rest else 0
     return {"id": g.id, "cel": g.title, "jak_mierzyc": g.details or "", "ile": g.target_count, "zrobione": done,
             "liczy": (f"CRM: firmy tego celu na etapie „{AIW_STAGE_LABELS[g.success_stage]}” albo dalej"
                       if g.success_stage in AIW_PROGRESS else "Ty: zapisz_postep"),
             "komentarz": g.note or "", "zlecenie_id": g.brief_id, "status": g.status,
             "termin": g.deadline.isoformat() if g.deadline else None, "dni_do_terminu": left,
+            "tempo_na_tydzien": round(per_day * 7, 1), "prognoza_dni": int(eta) if eta is not None else None,
+            "zdazy": (eta is not None and left is not None and eta <= left) if g.deadline and rest else None,
             "procent": min(100, round(100 * done / g.target_count)) if g.target_count else 0}
 
 
@@ -1426,15 +1433,23 @@ def aiw_working_count():
         return 0
 
 
+def aiw_waiting_count():
+    """Ile rzeczy czeka na ludzi: otwarte potrzeby, pytania Claude'a, plany do zatwierdzenia, LinkedIn do wysłania."""
+    return (AiWorkerNeed.query.filter_by(status="otwarte").count()
+            + AiWorkerBrief.query.filter(AiWorkerBrief.status.in_(("pytania", "gotowe"))).count()
+            + AiWorkerLog.query.filter_by(kind="linkedin", done=False).count())
+
+
 def aiw_nav_badge():
-    """Licznik w menu: otwarte potrzeby pracowników (do zrobienia przez ludzi) albo — gdy ich brak — ilu pracuje."""
+    """Licznik w menu: co czeka na ludzi (żółty) albo — gdy nic — ilu pracowników pracuje (zielony)."""
     try:
-        needs = AiWorkerNeed.query.filter_by(status="otwarte").count()
+        waiting = aiw_waiting_count()
     except Exception:
         db.session.rollback()
-        needs = 0
-    if needs:
-        return {"count": needs, "color": "var(--yellow)", "hint": "Pracownicy AI czekają na Was (dostęp, skrzynka, decyzja…)"}
+        waiting = 0
+    if waiting:
+        return {"count": waiting, "color": "var(--yellow)",
+                "hint": "Pracownicy AI czekają na Was: potrzeby, pytania, plany do zatwierdzenia, LinkedIn"}
     return {"count": aiw_working_count(), "color": "var(--green)", "hint": "Pracownicy AI w pracy"}
 
 

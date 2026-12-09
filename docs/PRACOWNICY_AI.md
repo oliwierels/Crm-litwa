@@ -2,7 +2,8 @@
 
 Kod: `parts/pracownicy_ai.py` (limity, weryfikator, artefakty, narzędzia i konektor agenta),
 `parts/pracownicy_ai_zlecenia.py` (zlecenia opracowywane z Claude'em i widoki). Widoki: `templates/crm/pracownicy.html`,
-`pracownik.html`, `pracownik_zlecenie.html`, `pracownik_artefakt.html`, `_dyktowanie.html`.
+`pracownik.html`, `pracownik_zlecenie.html`, `pracownik_artefakt.html`, `_dyktowanie.html`, `_aiw_potrzeba.html`,
+`_aiw_styles.html`.
 Testy: `tests/test_pracownicy_ai.py`. Zakładka w menu: **Pracownicy AI**.
 
 ## Po co
@@ -10,6 +11,30 @@ Testy: `tests/test_pracownicy_ai.py`. Zakładka w menu: **Pracownicy AI**.
 Pracownik AI (Pracownik 1, 2, 3…) dostaje **zlecenia** i realizuje je sam, bez zatwierdzania każdego maila: szuka firm,
 pisze, odpisuje, robi follow-upy, wycenia z kalkulatora CRM, wysyła oferty PDF i tworzy w CRM artefakty. W kodzie
 **nie ma jednego procesu** (np. „outreach do agencji”) — jak pracować, ustala każde zlecenie.
+
+## Strony w CRM — z perspektywy osoby, która zarządza pracownikami
+
+Nie są kopią karty leada. Najpierw to, co wymaga człowieka, potem jak idzie, a szczegóły dopiero na żądanie.
+
+- **Pracownicy AI** (lista):
+  - „Czeka na Was”: potrzeby (⛔ blokujące najpierw), pytania Claude'a, plany do zatwierdzenia, LinkedIn do wysłania,
+    szkice; każda pozycja ma przycisk prosto do miejsca, gdzie się ją załatwia;
+  - liczby z 7 dni dla wszystkich (wysłane, odpowiedzi i % odpowiedzi, zainteresowane, oferty, poprawki weryfikatora,
+    odbite maile);
+  - karty pracowników: stan jednym słowem (pracuje / przygotowanie / bez zlecenia / wstrzymany / wstrzymany
+    automatycznie), główny cel z tempem i prognozą („nie zdąży przed…”), maile dziś / limit, ostatnie ważne zdarzenie;
+  - z boku: sukcesy z 14 dni i weryfikator.
+- **Strona pracownika** — zakładki:
+  - **Przegląd**: stan i przycisk Uruchom / Wstrzymaj, braki widziane przez CRM, „Czeka na Ciebie” (potrzeby
+    załatwiane od razu: Załatw → odpowiedź dla pracownika), cele z tempem, prognozą i „zdąży / nie zdąży”, ostatni
+    raport, liczby (dziś i 7 dni), „Co ważnego” (tylko sukcesy i problemy, bez rutyny), LinkedIn, nowe artefakty;
+  - **Zlecenia** (nowe zlecenie z dyktowaniem, cele z przyciskami Osiągnięty / Zakończ / Wznów);
+  - **Firmy**, **Artefakty**;
+  - **Dziennik** (filtry: maile, raporty, eksperymenty, problemy) i historia załatwionych potrzeb;
+  - **Ustawienia** (limity, rozgrzewka, własna skrzynka, podłączenie agenta, zasady stałe).
+
+Lista i przegląd liczą to samo co narzędzia agenta (`aiw_goal_info`, `aiw_kpis`, `aiw_action_items`, `aiw_head`
+w `parts/pracownicy_ai_zlecenia.py`), więc człowiek i pracownik widzą te same liczby.
 
 ## Zlecenie: pomysł → pytania → plan → przygotowanie → realizacja
 
@@ -30,7 +55,7 @@ pisze, odpisuje, robi follow-upy, wycenia z kalkulatora CRM, wysyła oferty PDF 
    wszystkich ⛔ zlecenie rusza samo (albo „▶ Start mimo braków”).
 5. **W realizacji** — pracownik pracuje według planu; bez zatwierdzonego zlecenia nic nie wyśle.
 
-Model: `AI_WORKER_MODEL` (domyślnie `claude-opus-5-5`). Opracowanie idzie w tle, strona odświeża się sama.
+Model: zmienna `AI_WORKER_MODEL` (domyślny w `parts/pracownicy_ai.py`). Opracowanie idzie w tle, strona odświeża się sama.
 
 ## Potrzeby i prośby pracownika (wąskie gardła)
 

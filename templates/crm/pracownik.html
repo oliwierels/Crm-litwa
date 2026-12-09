@@ -5,268 +5,302 @@
 <a href="{{ url_for('crm_ai_workers') }}" class="btn btn-secondary btn-sm">← Pracownicy AI</a>
 {% endblock %}
 
-{% block extra_head %}
-<style>
-.aw-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 1100px) { .aw-grid { grid-template-columns: minmax(0, 1fr); } }
-.aw-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.aw-msg { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; margin-bottom: 14px; background: var(--accent-soft); border: 1px solid var(--border); }
-.aw-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.aw-badge { font-size: 12px; font-weight: 650; padding: 4px 11px; border-radius: 10px; white-space: nowrap; }
-.aw-pracuje { background: var(--green-soft); color: var(--green); }
-.aw-wstrzymany { background: var(--yellow-soft); color: var(--yellow); }
-.aw-warn { font-size: 12.5px; color: var(--yellow); margin-top: 8px; line-height: 1.5; }
-.aw-hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
-.aw-stats { display: flex; gap: 18px; flex-wrap: wrap; }
-.aw-stat b { display: block; font-size: 20px; }
-.aw-stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-.aw-brief { padding: 12px 0; border-bottom: 1px solid var(--border); }
-.aw-brief:first-child { padding-top: 0; }
-.aw-brief-h { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.aw-brief-h a.t { font-weight: 650; font-size: 14px; color: var(--text); text-decoration: none; flex: 1; min-width: 200px; }
-.aw-brief-h a.t:hover { color: var(--accent); }
-.st { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 10px; white-space: nowrap; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
-.st-zatwierdzone { background: var(--green-soft); color: var(--green); border-color: transparent; }
-.st-pytania, .st-gotowe { background: var(--yellow-soft); color: var(--yellow); border-color: transparent; }
-.st-opracowanie { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.aw-goal { margin-top: 9px; }
-.aw-goal-t { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; margin-bottom: 4px; }
-.aw-goal-t > span:first-child { flex: 1; min-width: 180px; }
-.aw-bar { height: 7px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
-.aw-bar span { display: block; height: 100%; background: var(--accent); }
-.aw-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.aw-chips a { text-decoration: none; }
-.aw-chips a.on { background: var(--accent); color: #fff; border-color: var(--accent); }
-.aw-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.aw-table th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-.aw-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
-.aw-table select { font-size: 12px; padding: 3px 6px; min-height: 0; }
-.aw-art { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); text-decoration: none; color: inherit; }
-.aw-art:last-child { border-bottom: 0; }
-.aw-art:hover .t { color: var(--accent); }
-.aw-art .ic { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--panel2); flex: none; }
-.aw-art .t { font-weight: 600; font-size: 13px; }
-.aw-log { display: flex; flex-direction: column; gap: 2px; max-height: 760px; overflow: auto; }
-.aw-entry { display: flex; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
-.aw-entry .ic { flex: none; width: 20px; text-align: center; }
-.aw-entry .tm { flex: none; width: 74px; color: var(--muted); font-size: 11.5px; }
-.aw-entry .tx { flex: 1; min-width: 0; white-space: pre-wrap; line-height: 1.5; max-height: 9.5em; overflow: hidden; }
-.aw-entry.raport { background: var(--accent-soft); border-radius: 8px; border-bottom: 0; margin: 4px 0; }
-.aw-entry.raport .tx { max-height: none; }
-.aw-entry.korekta .tx { color: var(--yellow); }
-.aw-entry.blokada .tx { color: var(--muted); }
-.aw-pre { white-space: pre-wrap; font-size: 12.5px; line-height: 1.55; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
-.aw-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-.aw-form-row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 10px; }
-.aw-rules li { font-size: 12.5px; line-height: 1.55; margin-bottom: 5px; color: var(--muted); }
-details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accent); margin-top: 10px; }
-.aw-need { padding: 10px 0; border-bottom: 1px solid var(--border); }
-.aw-need:last-child { border-bottom: 0; }
-.aw-need.done { opacity: .7; }
-.aw-need-h { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
-.aw-need-h .t { font-weight: 600; flex: 1; min-width: 200px; }
-.aw-need-tag { font-size: 11px; color: var(--muted); }
-.aw-need-w { font-size: 12.5px; color: var(--muted); margin: 3px 0 0 24px; line-height: 1.5; white-space: pre-wrap; }
-.aw-need-f { display: flex; gap: 6px; margin: 6px 0 0 24px; flex-wrap: wrap; }
-.aw-need-f input[type=text] { flex: 1; min-width: 200px; }
-.st-przygot { background: var(--yellow-soft); color: var(--yellow); border-color: transparent; }
-.aw-mic { display: inline-flex; gap: 6px; align-items: center; }
-.aw-mic.rec { color: var(--red); border-color: var(--red); }
-</style>
-{% endblock %}
+{% block extra_head %}{% include "crm/_aiw_styles.html" %}{% endblock %}
+
+{% macro ev_row(r, tone) -%}
+<div class="aw-ev {{ 'bad' if tone == 'bad' }}"><span class="ic">{{ icons.get(r.kind, '•') }}</span>
+  <span class="tx">{{ r.text }}</span><span class="tm">{{ to_local(r.created_at).strftime('%d.%m %H:%M') }}</span></div>
+{%- endmacro %}
 
 {% block content %}
+<div class="aw-wrap">
+<div class="aw-top">
+  <span class="aw-pill {{ head.tone }}">{{ head.label }}</span>
+  <span class="why">{{ head.why }}</span>
+  <form method="post" action="{{ url_for('crm_ai_worker_status', wid=w.id) }}" style="display:inline">
+    {% if w.status == 'pracuje' %}
+    <input type="hidden" name="status" value="wstrzymany">
+    <button class="btn btn-secondary btn-sm" type="submit">⏸ Wstrzymaj</button>
+    {% else %}
+    <input type="hidden" name="status" value="pracuje">
+    <button class="btn btn-primary btn-sm" type="submit" onclick="return confirm('Uruchomić {{ w.name }}? Od tej chwili sam pracuje według zatwierdzonych zleceń (maile po sprawdzeniu przez weryfikatora, w ramach limitów).')">▶ Uruchom</button>
+    {% endif %}
+  </form>
+</div>
+<div class="aw-sub">{% if w.role %}<span>{{ w.role[:220] }}{{ '…' if w.role|length > 220 }}</span> · {% endif %}{% if w.last_seen_at %}<span>agent ostatnio w pracy</span> {{ to_local(w.last_seen_at).strftime('%d.%m %H:%M') }}{% else %}<span>agent jeszcze niepodłączony</span>{% endif %}
+  · <span>maile z:</span> {{ sender.full_name or sender.name }}</div>
+
+<nav class="aw-tabs">
+  {% for k, label in tabs %}
+  <a href="{{ url_for('crm_ai_worker', wid=w.id, tab=k) if k != 'przeglad' else url_for('crm_ai_worker', wid=w.id) }}" class="{{ 'on' if tab == k }}">{{ label }}{% if tab_counts.get(k) %}<small>{{ tab_counts[k] }}</small>{% endif %}</a>
+  {% endfor %}
+</nav>
 {% if msg %}<div class="aw-msg">{{ msg }}</div>{% endif %}
-<div class="aw-grid">
+
+{# ================= PRZEGLĄD: stan, co czeka na Ciebie, cele, liczby, ważne zdarzenia ================= #}
+{% if tab == 'przeglad' %}
+{% if problems %}
+<div class="aw-banner"><b>⛔ CRM widzi braki, przez które pracownik nie wyśle maili:</b>
+  <ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if not active %}
+<div class="aw-msg">💤 <b>Brak zatwierdzonego zlecenia</b> — pracownik nie ma nad czym pracować i nic nie wyśle.
+  <a href="{{ url_for('crm_ai_worker', wid=w.id, tab='zlecenia') }}">Nowe zlecenie albo dokończ szkic →</a></div>
+{% endif %}
+
+<div class="aw-cols">
 <div class="aw-col">
-
-  <div class="panel">
-    <div class="panel-body">
-      <div class="aw-status">
-        <span class="aw-badge aw-{{ w.status }}">{{ '▶ Pracuje' if w.status == 'pracuje' else '⏸ Wstrzymany' }}</span>
-        <form method="post" action="{{ url_for('crm_ai_worker_status', wid=w.id) }}" style="display:inline">
-          {% if w.status == 'pracuje' %}
-          <input type="hidden" name="status" value="wstrzymany">
-          <button class="btn btn-secondary btn-sm" type="submit">⏸ Wstrzymaj</button>
-          {% else %}
-          <input type="hidden" name="status" value="pracuje">
-          <button class="btn btn-primary btn-sm" type="submit" onclick="return confirm('Uruchomić {{ w.name }}? Od tej chwili sam pracuje według zatwierdzonych zleceń (maile po sprawdzeniu przez weryfikatora, w ramach limitów).')">▶ Uruchom</button>
-          {% endif %}
-        </form>
-        <span class="aw-hint">Agent {% if w.last_seen_at %}ostatnio w pracy {{ to_local(w.last_seen_at).strftime('%d.%m %H:%M') }}{% else %}jeszcze niepodłączony{% endif %}
-          · maile z: {{ sender.full_name or sender.name }}</span>
+  <section>
+    <div class="aw-h">🙋 Czeka na Ciebie{% if actions %} · {{ actions|length }}{% endif %}</div>
+    <div class="aw-box">
+      {% for a in actions %}
+      {% if a.need %}{% set n = a.need %}{% set back = '' %}{% set compact = True %}{% include "crm/_aiw_potrzeba.html" %}
+      {% else %}
+      <div class="aw-act">
+        <span class="ic">{{ a.icon }}</span>
+        <span class="tx">{{ a.text }}{% if a.sub %}<small>{{ a.sub }}</small>{% endif %}</span>
+        <a class="btn btn-secondary btn-sm" href="{{ a.url }}">{{ a.cta or 'Otwórz' }}</a>
       </div>
-      {% if w.status == 'pracuje' and time_problem %}<div class="aw-hint" style="margin-top:6px">Teraz nie wysyła: {{ time_problem }}</div>{% endif %}
-      {% if not approved %}<div class="aw-warn">⚠ Brak zatwierdzonego zlecenia — pracownik nie ma nad czym pracować i nic nie wyśle.</div>{% endif %}
-      {% if not mailbox_ok %}<div class="aw-warn">⚠ Skrzynka nadawcy ({{ sender.name }}) nie ma hasła SMTP w Railway — maile nie wyjdą.</div>{% endif %}
-      {% if not ai_on %}<div class="aw-warn">⚠ Brak ANTHROPIC_API_KEY w Railway — Claude nie opracuje zleceń, a weryfikator nie przepuści żadnej wiadomości.</div>{% endif %}
-      <div class="aw-stats" style="margin-top:14px">
-        {% if counts.values()|sum %}
-        <div class="aw-stat"><b>{{ counts.values()|sum }}</b><span>firm</span></div>
-        <div class="aw-stat"><b>{{ counts.odpowiedz + counts.zainteresowana + counts.oferta + counts.umowa }}</b><span>odpisało</span></div>
-        <div class="aw-stat"><b>{{ counts.zainteresowana + counts.oferta + counts.umowa }}</b><span>zainteresowane</span></div>
-        {% endif %}
-        <div class="aw-stat" title="{{ 'Rozgrzewka skrzynki: limit rośnie o ' ~ cfg.krok ~ ' z każdym dniem wysyłki, aż do ' ~ w.max_per_day if cap < w.max_per_day else '' }}"><b>{{ sent_today }}/{{ cap }}</b><span>nowe maile dziś{% if cap < w.max_per_day %} 🌡️{% endif %}</span></div>
-        <div class="aw-stat"><b>{{ sent_all_today }}</b><span>wszystkie dziś</span></div>
-        <div class="aw-stat"><b>{{ artifacts|length }}</b><span>artefakty</span></div>
-      </div>
-    </div>
-  </div>
-
-  {% if needs or needs_done %}
-  <div class="panel" id="potrzeby">
-    <div class="panel-header"><i class="bi bi-tools"></i> Potrzeby i prośby pracownika{% if needs %} ({{ needs|length }} czeka na Was){% endif %}</div>
-    <div class="panel-body">
-      <div class="aw-hint" style="margin-bottom:6px">Co przygotować, żeby pracownik nie utknął (z planu zlecenia i z kontroli CRM), i o co sam prosi w trakcie pracy. ⛔ = blokuje wysyłkę. Odpowiedź wraca do pracownika.</div>
-      {% for n in needs %}{% set back = '' %}{% include "crm/_aiw_potrzeba.html" %}{% endfor %}
-      {% if needs_done %}
-      <details class="aw-more"><summary>Załatwione ostatnio ({{ needs_done|length }})</summary>
-        {% for n in needs_done %}{% set back = '' %}{% include "crm/_aiw_potrzeba.html" %}{% endfor %}
-      </details>
       {% endif %}
-    </div>
-  </div>
-  {% endif %}
-
-  <div class="panel" id="zlecenia">
-    <div class="panel-header"><i class="bi bi-clipboard-check"></i> Zlecenia</div>
-    <div class="panel-body">
-      {% for b in briefs %}
-      <div class="aw-brief">
-        <div class="aw-brief-h">
-          <a class="t" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">📋 {{ b.title or 'Zlecenie ' ~ b.id }}</a>
-          <span class="st st-{{ b.status }}">{{ statuses.get(b.status, b.status) }}</span>
-          <a class="btn btn-ghost btn-sm" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">{{ 'Odpowiedz' if b.status == 'pytania' else ('Sprawdź plan' if b.status == 'gotowe' else ('Opracuj' if b.status == 'szkic' else ('Przygotuj' if b.status == 'przygot' else 'Otwórz'))) }}</a>
-        </div>
-        {% for g in goals if g.brief_id == b.id %}{% set gi = goal_info[g.id] %}
-        <div class="aw-goal">
-          <div class="aw-goal-t">
-            <span>{{ '🎯' if g.status == 'aktywny' else ('🎉' if g.status == 'osiagniety' else '⏹') }} {{ g.title }}</span>
-            <span class="muted">{{ gi.zrobione }}/{{ gi.ile }}{% if g.deadline %} · do {{ g.deadline.strftime('%d.%m') }}{% endif %}</span>
-          </div>
-          <div class="aw-bar"><span style="width:{{ gi.procent }}%"></span></div>
-          {% if g.note %}<div class="aw-hint" style="margin-top:3px">{{ g.note }}</div>{% endif %}
-        </div>
-        {% endfor %}
-      </div>
       {% else %}
-      <div class="muted" style="font-size:13px">Nie ma jeszcze zleceń.</div>
-      {% endfor %}
-      <details class="aw-more" {{ 'open' if not briefs }}>
-        <summary>＋ Nowe zlecenie</summary>
-        <form method="post" action="{{ url_for('crm_ai_worker_brief_new', wid=w.id) }}" style="margin-top:10px">
-          <label>Opisz albo podyktuj pomysł — swoimi słowami, bez szablonu. Claude dopyta o szczegóły i ułoży zadania.</label>
-          <textarea id="aw-idea" name="idea" rows="6" required placeholder="np. Napisz do 50 agencji eventowych i doprowadź do 10 zainteresowanych umową ramową na wynajem robotów…" style="margin-bottom:8px"></textarea>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <button class="btn btn-secondary btn-sm aw-mic" type="button" data-target="aw-idea" onclick="awDictate(this)">🎤 Dyktuj</button>
-            <button class="btn btn-primary btn-sm" type="submit">Utwórz szkic</button>
-          </div>
-        </form>
-      </details>
-    </div>
-  </div>
-
-  <div class="panel" id="artefakty">
-    <div class="panel-header"><i class="bi bi-collection"></i> Artefakty ({{ artifacts|length }})</div>
-    <div class="panel-body">
-      {% for a in artifacts %}
-      <a class="aw-art" href="{{ url_for('crm_ai_worker_artifact', wid=w.id, aid=a.id) }}">
-        <span class="ic">{{ '🖼️' if (a.mime or '').startswith('image/') else ('🌐' if a.fmt == 'html' else ('📊' if a.fmt == 'csv' else ('📎' if a.fmt == 'file' else '📄'))) }}</span>
-        <span style="flex:1;min-width:0"><span class="t">{{ a.title }}</span>
-          <span class="aw-hint" style="display:block">{{ a.kind or 'artefakt' }} · wersja {{ a.version }} · {{ to_local(a.updated_at).strftime('%d.%m %H:%M') }}{% if a.description %} · {{ a.description[:120] }}{% endif %}</span></span>
-      </a>
-      {% else %}
-      <div class="aw-hint">Pracownik tworzy tu, co mu pomaga w pracy: raporty, tabele, analizy, strony HTML, grafiki, pliki.</div>
+      <div class="aw-ok-line">✓ Nic na Ciebie nie czeka — pracownik ma wszystko, czego potrzebuje.</div>
       {% endfor %}
     </div>
-  </div>
+  </section>
 
-  <div class="panel" id="firmy">
-    <div class="panel-header"><i class="bi bi-buildings"></i> Firmy</div>
-    <div class="panel-body">
-      <div class="aw-chips">
-        <a class="chip {{ 'on' if not stage }}" href="{{ url_for('crm_ai_worker', wid=w.id) }}#firmy">Wszystkie {{ counts.values()|sum }}</a>
-        {% for k, v in stages %}{% if counts[k] %}<a class="chip {{ 'on' if stage == k }}" href="{{ url_for('crm_ai_worker', wid=w.id, etap=k) }}#firmy">{{ v }} {{ counts[k] }}</a>{% endif %}{% endfor %}
-      </div>
-      {% if targets %}
-      <div style="overflow-x:auto">
-      <table class="aw-table">
-        <tr><th>Firma</th><th>Kontakt</th><th>Etap</th><th>Maile</th><th>Ostatnio</th></tr>
-        {% for t in targets %}
-        <tr>
-          <td><b>{{ t.company }}</b>{% if t.website %}<div class="muted">{{ t.website }}</div>{% endif %}
-            {% if t.lead_id %}<div><a href="{{ url_for('crm_lead_detail', lead_id=t.lead_id) }}">lead #{{ t.lead_id }}</a></div>{% endif %}
-            {% if t.added_by == 'agent' %}<div class="muted" title="Firmę znalazł i dodał pracownik">🤖 znalazł pracownik</div>{% endif %}</td>
-          <td>{{ t.contact_name or '' }}<div class="muted">{{ t.email or 'brak e-maila' }}{% if t.phone %} · {{ t.phone }}{% endif %}</div></td>
-          <td>
-            <form method="post" action="{{ url_for('crm_ai_worker_target', wid=w.id, tid=t.id) }}">
-              <input type="hidden" name="etap" value="{{ stage }}">
-              <select name="stage" onchange="this.form.submit()">{% for k, v in stages %}<option value="{{ k }}" {{ 'selected' if k == t.stage }}>{{ v }}</option>{% endfor %}</select>
-            </form>
-            {% if t.id in warm %}<div style="color:var(--green);font-size:11.5px;margin-top:3px">● czeka na odpowiedź pracownika</div>{% endif %}
-          </td>
-          <td>{{ t.touches or 0 }}</td>
-          <td class="muted">{% if t.last_in_at %}📥 {{ to_local(t.last_in_at).strftime('%d.%m %H:%M') }}<br>{% endif %}{% if t.last_out_at %}📤 {{ to_local(t.last_out_at).strftime('%d.%m %H:%M') }}{% endif %}</td>
-        </tr>
-        {% endfor %}
-      </table>
+  <section>
+    <div class="aw-h">🎯 Cele <a href="{{ url_for('crm_ai_worker', wid=w.id, tab='zlecenia') }}">wszystkie zlecenia →</a></div>
+    <div class="aw-box">
+      {% for g, b in goals %}
+      <div class="aw-goal">
+        <div class="aw-goal-t">
+          <span class="n">{{ g.cel }}</span>
+          <span class="v">{{ g.zrobione }}<small> / {{ g.ile }}</small></span>
+        </div>
+        <div class="aw-bar"><span style="width:{{ g.procent }}%"></span></div>
+        <div class="meta">
+          {% if g.tempo_na_tydzien %}<b>{{ g.tempo_na_tydzien }}</b> na tydzień{% if g.prognoza_dni %} · przy tym tempie cel za <b>~{{ g.prognoza_dni }}</b> <span>dni</span>{% endif %}{% else %}jeszcze bez postępu{% endif %}
+          {% if g.termin %} · <span>termin</span> <b>{{ g.termin[8:10] }}.{{ g.termin[5:7] }}</b>{% if g.dni_do_terminu is not none %} <span>({{ g.dni_do_terminu }} dni do terminu)</span>{% endif %}{% endif %}
+          {% if g.zdazy is true %} · <span class="ontrack">✓ zdąży</span>{% elif g.zdazy is false %} · <span class="late">⚠ nie zdąży przy tym tempie</span>{% endif %}
+          {% if b %} · <a href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">{{ b.title or 'Zlecenie ' ~ b.id }}</a>{% endif %}
+        </div>
+        {% if g.komentarz %}<div class="aw-hint" style="margin-top:3px">💬 {{ g.komentarz }}</div>{% endif %}
       </div>
       {% else %}
-      <div class="muted" style="font-size:13px">{{ 'Nie ma firm na tym etapie.' if stage else 'Lista jest pusta — pracownik dodaje firmy sam (gdy zlecenie tego dotyczy) albo wklej listę poniżej.' }}</div>
-      {% endif %}
-      <details class="aw-more">
-        <summary>＋ Wklej firmy</summary>
-        <form method="post" action="{{ url_for('crm_ai_worker_targets_add', wid=w.id) }}" style="margin-top:10px">
-          <label>Jedna firma w wierszu: Firma; e-mail; osoba; telefon; www (wystarczy firma i e-mail)</label>
-          <textarea name="paste" rows="6" placeholder="Agencja Przykład; biuro@przyklad.pl; Anna Nowak; 600100200; przyklad.pl" style="margin-bottom:10px"></textarea>
-          {% set counted = goals|selectattr('status', 'equalto', 'aktywny')|selectattr('success_stage')|list %}
-          {% if counted|length > 1 %}
-          <label>Do celu</label>
-          <select name="goal_id" style="margin-bottom:10px">{% for g in counted %}<option value="{{ g.id }}">{{ g.title }}</option>{% endfor %}</select>
-          {% endif %}
-          <button class="btn btn-primary btn-sm" type="submit">Dodaj firmy</button>
-        </form>
-      </details>
+      <div class="aw-hint">Brak aktywnych celów. Cele powstają z zatwierdzonego planu zlecenia.</div>
+      {% endfor %}
     </div>
-  </div>
+  </section>
 
-  <div class="panel" id="dziennik">
-    <div class="panel-header"><i class="bi bi-journal-text"></i> Dziennik pracy</div>
-    <div class="panel-body">
-      <div class="aw-log">
-        {% for r in log %}
-        <div class="aw-entry {{ r.kind }}">
-          <span class="ic">{{ icons.get(r.kind, '•') }}</span>
-          <span class="tm">{{ to_local(r.created_at).strftime('%d.%m %H:%M') }}</span>
-          <span class="tx">{{ r.text }}</span>
-        </div>
-        {% else %}
-        <div class="muted" style="font-size:13px">Jeszcze nic się nie wydarzyło.</div>
-        {% endfor %}
-      </div>
+  <section>
+    <div class="aw-h">📝 Ostatni raport pracownika{% if report %} <a href="{{ url_for('crm_ai_worker', wid=w.id, tab='dziennik', grupa='raporty') }}">wszystkie raporty →</a>{% endif %}</div>
+    <div class="aw-box">
+      {% if report %}
+      <div class="aw-hint" style="margin-bottom:6px">{{ to_local(report.created_at).strftime('%d.%m %H:%M') }}</div>
+      <div class="aw-pre aw-clamp">{{ report.text }}</div>
+      {% else %}
+      <div class="aw-hint">Pracownik pisze tu krótko na koniec każdej sesji: co zrobił, co działa, co zmienia i czego potrzebuje.</div>
+      {% endif %}
     </div>
-  </div>
+  </section>
 </div>
 
 <div class="aw-col">
+  <section>
+    <div class="aw-h">📈 Liczby</div>
+    <div class="aw-kpis four">
+      <div class="aw-kpi" title="Nowe maile do firm, które jeszcze nie odpisały{{ ' — rozgrzewka skrzynki, limit rośnie z każdym dniem wysyłki' if cap < w.max_per_day }}"><b>{{ today }}/{{ cap }}</b><span>nowe maile dziś{% if cap < w.max_per_day %} 🌡️{% endif %}</span></div>
+      <div class="aw-kpi"><b>{{ today_all }}</b><span>wszystkie maile dziś</span></div>
+      <div class="aw-kpi"><b>{{ kpis.wyslane }}</b><span>wysłane · 7 dni</span></div>
+      <div class="aw-kpi"><b>{{ kpis.odpowiedzi }}</b><span>odpowiedzi{% if kpis.procent_odpowiedzi is not none %} · {{ kpis.procent_odpowiedzi }}%{% endif %}</span></div>
+      <div class="aw-kpi"><b>{{ kpis.zainteresowane }}</b><span>zainteresowane</span></div>
+      <div class="aw-kpi"><b>{{ kpis.oferty }}</b><span>oferty</span></div>
+      <div class="aw-kpi {{ 'bad' if kpis.poprawki }}"><b>{{ kpis.poprawki }}</b><span>do poprawki</span></div>
+      <div class="aw-kpi {{ 'bad' if kpis.odbicia }}"><b>{{ kpis.odbicia }}</b><span>odbite maile</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="aw-h">⚡ Co ważnego <a href="{{ url_for('crm_ai_worker', wid=w.id, tab='dziennik') }}">dziennik →</a></div>
+    <div class="aw-box">
+      {% for r, tone in events %}{{ ev_row(r, tone) }}{% else %}
+      <div class="aw-hint">Odpowiedzi klientów, oferty, osiągnięte cele i problemy (poprawki weryfikatora, odbite maile) pojawią się tutaj. Rutyna jest w dzienniku.</div>
+      {% endfor %}
+    </div>
+  </section>
+
   {% if linkedin %}
-  <div class="panel" id="linkedin">
-    <div class="panel-header"><i class="bi bi-linkedin"></i> LinkedIn do wysłania ({{ linkedin|length }})</div>
-    <div class="panel-body">
+  <section id="linkedin">
+    <div class="aw-h">💼 LinkedIn do wysłania · {{ linkedin|length }}</div>
+    <div class="aw-box">
       <div class="aw-hint" style="margin-bottom:8px">Wiadomości przygotowane przez pracownika. LinkedIn zabrania botów, więc wysyła człowiek.</div>
       {% for r in linkedin %}
-      <div class="aw-pre" style="margin-bottom:8px">{{ r.text }}</div>
+      <div class="aw-code" style="margin-bottom:6px">{{ r.text }}</div>
       <form method="post" action="{{ url_for('crm_ai_worker_log_done', wid=w.id, lid=r.id) }}" style="margin-bottom:12px">
         <button class="btn btn-secondary btn-sm" type="submit">✓ Wysłane</button>
       </form>
       {% endfor %}
     </div>
-  </div>
+  </section>
   {% endif %}
 
-  <div class="panel">
-    <div class="panel-header"><i class="bi bi-sliders"></i> Stanowisko, styl i limity</div>
-    <div class="panel-body">
+  {% if arts %}
+  <section>
+    <div class="aw-h">🗂 Nowe artefakty <a href="{{ url_for('crm_ai_worker', wid=w.id, tab='artefakty') }}">wszystkie →</a></div>
+    <div class="aw-box">
+      {% for a in arts %}
+      <div class="aw-ev"><span class="ic">{{ '🖼️' if (a.mime or '').startswith('image/') else ('🌐' if a.fmt == 'html' else ('📊' if a.fmt == 'csv' else ('📎' if a.fmt == 'file' else '📄'))) }}</span>
+        <span class="tx"><a href="{{ url_for('crm_ai_worker_artifact', wid=w.id, aid=a.id) }}">{{ a.title }}</a>{% if a.description %} — {{ a.description[:100] }}{% endif %}</span>
+        <span class="tm">{{ to_local(a.updated_at).strftime('%d.%m') }}</span></div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+</div>
+
+{# ================= ZLECENIA ================= #}
+{% elif tab == 'zlecenia' %}
+<div class="aw-col">
+  <details class="aw-box" {{ 'open' if not briefs }}>
+    <summary style="cursor:pointer;font-weight:650;font-size:14px">＋ Nowe zlecenie</summary>
+    <form method="post" action="{{ url_for('crm_ai_worker_brief_new', wid=w.id) }}" style="margin-top:10px">
+      <label>Opisz albo podyktuj pomysł — swoimi słowami, bez szablonu. Claude dopyta o szczegóły, ułoży zadania, zasady, segment kreatywny i listę rzeczy do przygotowania.</label>
+      <textarea id="aw-idea" name="idea" rows="6" required placeholder="np. Znajdź wszystkie agencje eventowe w Polsce i doprowadź do 10 zainteresowanych umową ramową na wynajem robotów…" style="margin-bottom:8px"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-secondary btn-sm aw-mic" type="button" data-target="aw-idea" onclick="awDictate(this)">🎤 Dyktuj</button>
+        <button class="btn btn-primary btn-sm" type="submit">Utwórz szkic</button>
+      </div>
+    </form>
+  </details>
+
+  {% for b in briefs %}
+  <div class="aw-brief" {% if b.status == 'zakonczone' %}style="opacity:.75"{% endif %}>
+    <div class="aw-brief-h">
+      <a class="t" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">📋 {{ b.title or 'Zlecenie ' ~ b.id }}</a>
+      <span class="st st-{{ b.status }}">{{ statuses.get(b.status, b.status) }}</span>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('crm_ai_worker_brief', wid=w.id, bid=b.id) }}">{{ 'Odpowiedz' if b.status == 'pytania' else ('Sprawdź plan' if b.status == 'gotowe' else ('Opracuj' if b.status == 'szkic' else ('Przygotuj' if b.status == 'przygot' else 'Otwórz'))) }}</a>
+    </div>
+    {% if b.understanding %}<div class="aw-hint" style="margin-top:6px">{{ b.understanding[:260] }}{{ '…' if b.understanding|length > 260 }}</div>{% endif %}
+    {% for g in goals if g.brief_id == b.id %}{% set gi = goal_info[g.id] %}
+    <div class="aw-goal" style="padding:10px 0 0;border:0">
+      <div class="aw-goal-t">
+        <span class="n" style="font-weight:500;font-size:13px">{{ '🎯' if g.status == 'aktywny' else ('🎉' if g.status == 'osiagniety' else '⏹') }} {{ g.title }}</span>
+        <span class="muted" style="font-size:12.5px">{{ gi.zrobione }}/{{ gi.ile }}{% if g.deadline %} · do {{ g.deadline.strftime('%d.%m') }}{% endif %}</span>
+        <form method="post" action="{{ url_for('crm_ai_worker_goal', wid=w.id, gid=g.id) }}" style="display:inline">
+          {% if g.status == 'aktywny' %}
+          <button class="btn btn-ghost btn-sm" type="submit" name="status" value="osiagniety" title="Oznacz cel jako osiągnięty">✓ Osiągnięty</button>
+          <button class="btn btn-ghost btn-sm" type="submit" name="status" value="zakonczony" title="Pracownik przestaje nad nim pracować">Zakończ</button>
+          {% else %}
+          <button class="btn btn-ghost btn-sm" type="submit" name="status" value="aktywny">↺ Wznów</button>
+          {% endif %}
+        </form>
+      </div>
+      <div class="aw-bar"><span style="width:{{ gi.procent }}%"></span></div>
+      {% if g.note %}<div class="aw-hint">💬 {{ g.note }}</div>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+
+{# ================= FIRMY ================= #}
+{% elif tab == 'firmy' %}
+<div class="aw-chips">
+  <a class="chip {{ 'on' if not stage }}" href="{{ url_for('crm_ai_worker', wid=w.id, tab='firmy') }}">Wszystkie {{ counts.values()|sum }}</a>
+  {% for k, v in aiw_stages %}{% if counts[k] %}<a class="chip {{ 'on' if stage == k }}" href="{{ url_for('crm_ai_worker', wid=w.id, tab='firmy', etap=k) }}">{{ v }} {{ counts[k] }}</a>{% endif %}{% endfor %}
+</div>
+<div class="aw-box">
+  {% if targets %}
+  <div style="overflow-x:auto">
+  <table class="aw-table">
+    <tr><th>Firma</th><th>Kontakt</th><th>Etap</th><th>Maile</th><th>Ostatnio</th></tr>
+    {% for t in targets %}
+    <tr>
+      <td><b>{{ t.company }}</b>{% if t.website %}<div class="muted">{{ t.website }}</div>{% endif %}
+        {% if t.lead_id %}<div><a href="{{ url_for('crm_lead_detail', lead_id=t.lead_id) }}">lead #{{ t.lead_id }}</a></div>{% endif %}
+        {% if t.added_by == 'agent' %}<div class="muted" title="Firmę znalazł i dodał pracownik">🤖 znalazł pracownik</div>{% endif %}</td>
+      <td>{{ t.contact_name or '' }}<div class="muted">{{ t.email or 'brak e-maila' }}{% if t.phone %} · {{ t.phone }}{% endif %}</div></td>
+      <td>
+        <form method="post" action="{{ url_for('crm_ai_worker_target', wid=w.id, tid=t.id) }}">
+          <input type="hidden" name="etap" value="{{ stage }}">
+          <select name="stage" onchange="this.form.submit()">{% for k, v in aiw_stages %}<option value="{{ k }}" {{ 'selected' if k == t.stage }}>{{ v }}</option>{% endfor %}</select>
+        </form>
+        {% if t.id in warm %}<div style="color:var(--green);font-size:11.5px;margin-top:3px">● czeka na odpowiedź pracownika</div>{% endif %}
+      </td>
+      <td>{{ t.touches or 0 }}</td>
+      <td class="muted">{% if t.last_in_at %}📥 {{ to_local(t.last_in_at).strftime('%d.%m %H:%M') }}<br>{% endif %}{% if t.last_out_at %}📤 {{ to_local(t.last_out_at).strftime('%d.%m %H:%M') }}{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  </div>
+  {% if targets|length >= 500 %}<div class="aw-hint" style="margin-top:8px">Pokazuję 500 ostatnio zmienionych — zawęź etapem.</div>{% endif %}
+  {% else %}
+  <div class="aw-hint">{{ 'Nie ma firm na tym etapie.' if stage else 'Lista jest pusta — pracownik szuka i dodaje firmy sam (gdy zlecenie tego dotyczy) albo wklej listę poniżej.' }}</div>
+  {% endif %}
+  <details class="aw-more">
+    <summary>＋ Wklej firmy</summary>
+    <form method="post" action="{{ url_for('crm_ai_worker_targets_add', wid=w.id) }}" style="margin-top:10px">
+      <label>Jedna firma w wierszu: Firma; e-mail; osoba; telefon; www (wystarczy firma i e-mail)</label>
+      <textarea name="paste" rows="6" placeholder="Agencja Przykład; biuro@przyklad.pl; Anna Nowak; 600100200; przyklad.pl" style="margin-bottom:10px"></textarea>
+      {% if counted|length > 1 %}
+      <label>Do celu</label>
+      <select name="goal_id" style="margin-bottom:10px">{% for g in counted %}<option value="{{ g.id }}">{{ g.title }}</option>{% endfor %}</select>
+      {% endif %}
+      <button class="btn btn-primary btn-sm" type="submit">Dodaj firmy</button>
+    </form>
+  </details>
+</div>
+
+{# ================= ARTEFAKTY ================= #}
+{% elif tab == 'artefakty' %}
+<div class="aw-hint" style="margin-bottom:12px">Pracownik tworzy tu, co mu pomaga w pracy i co chce Wam pokazać: raporty, tabele, analizy, strony HTML, grafiki, pliki.</div>
+<div class="aw-arts">
+  {% for a in artifacts %}
+  <a class="aw-art" href="{{ url_for('crm_ai_worker_artifact', wid=w.id, aid=a.id) }}">
+    <span class="ic">{{ '🖼️' if (a.mime or '').startswith('image/') else ('🌐' if a.fmt == 'html' else ('📊' if a.fmt == 'csv' else ('📎' if a.fmt == 'file' else '📄'))) }}</span>
+    <span class="t">{{ a.title }}</span>
+    <span class="aw-hint">{{ a.kind or 'artefakt' }} · wersja {{ a.version }} · {{ to_local(a.updated_at).strftime('%d.%m %H:%M') }}</span>
+    {% if a.description %}<span class="aw-hint">{{ a.description[:160] }}</span>{% endif %}
+  </a>
+  {% else %}
+  <div class="aw-hint">Jeszcze nic nie powstało.</div>
+  {% endfor %}
+</div>
+
+{# ================= DZIENNIK ================= #}
+{% elif tab == 'dziennik' %}
+<div class="aw-chips">
+  {% for k, g in groups.items() %}<a class="chip {{ 'on' if group == k }}" href="{{ url_for('crm_ai_worker', wid=w.id, tab='dziennik', grupa=k) if k != 'wszystko' else url_for('crm_ai_worker', wid=w.id, tab='dziennik') }}">{{ g[0] }}</a>{% endfor %}
+</div>
+<div class="aw-cols" {% if not needs_done %}style="grid-template-columns:minmax(0,1fr)"{% endif %}>
+<div class="aw-col">
+  <div class="aw-box aw-log">
+    {% for r in log %}{{ ev_row(r, 'bad' if r.kind in ('korekta', 'odbicie') else None) }}{% else %}
+    <div class="aw-hint">Jeszcze nic się nie wydarzyło.</div>
+    {% endfor %}
+  </div>
+</div>
+{% if needs_done %}
+<div class="aw-col">
+  <section>
+    <div class="aw-h">✓ Załatwione potrzeby</div>
+    <div class="aw-box">
+      {% for n in needs_done %}{% set back = '' %}{% include "crm/_aiw_potrzeba.html" %}{% endfor %}
+    </div>
+  </section>
+</div>
+{% endif %}
+</div>
+
+{# ================= USTAWIENIA ================= #}
+{% else %}
+<div class="aw-cols">
+<div class="aw-col">
+  <section>
+    <div class="aw-h">⚙️ Stanowisko, styl i limity</div>
+    <div class="aw-box">
+      {% if not mailbox_ok %}<div class="aw-banner">⛔ Skrzynka, z której pisze pracownik, nie ma hasła SMTP w Railway — maile nie wyjdą.</div>{% endif %}
       <form method="post" action="{{ url_for('crm_ai_worker_settings', wid=w.id) }}">
         <label>Nazwa</label>
         <input type="text" name="name" value="{{ w.name }}" maxlength="80" style="margin-bottom:10px">
@@ -307,35 +341,51 @@ details.aw-more > summary { cursor: pointer; font-size: 13px; color: var(--accen
       </form>
       <div class="aw-hint" style="margin-top:10px">„Nowe maile / dzień” liczy maile do firm, które jeszcze nie odpisały. Odpowiedzi w trwającej rozmowie limitu nie zjadają (odstęp i godziny — tak). Odbite maile (zły adres) CRM wyłapuje sam; przy 5+ odbiciach i ≥ 8% wysłanych w 7 dni pracownik sam się wstrzymuje.</div>
     </div>
-  </div>
+  </section>
+</div>
 
-  <div class="panel">
-    <div class="panel-header"><i class="bi bi-shield-check"></i> Zasady stałe (każdy pracownik)</div>
-    <div class="panel-body">
-      <ul class="aw-rules" style="padding-left:18px;margin:0">{% for r in fixed_rules %}<li>{{ r }}</li>{% endfor %}</ul>
-    </div>
-  </div>
-
-  <div class="panel" id="podlaczenie">
-    <div class="panel-header"><i class="bi bi-plug"></i> Podłączenie agenta</div>
-    <div class="panel-body">
+<div class="aw-col">
+  <section id="podlaczenie">
+    <div class="aw-h">🔌 Podłączenie agenta</div>
+    <div class="aw-box">
       <div class="aw-hint" style="margin-bottom:8px">Agent (Claude, Managed Agents) uruchamiany według harmonogramu łączy się z tym konektorem
         z <b>kluczem tego pracownika</b> (nagłówek <code>Authorization: Bearer &lt;klucz&gt;</code>). Klucz otwiera tylko narzędzia
         tego pracownika — nie innych pracowników i nie zwykły konektor CRM.</div>
       <label>Adres konektora</label>
-      <div class="aw-pre" style="margin-bottom:10px">{{ mcp_url }}</div>
+      <div class="aw-code" style="margin-bottom:10px">{{ mcp_url }}</div>
       <details style="margin-bottom:10px">
         <summary class="aw-hint" style="cursor:pointer">🔑 Pokaż klucz pracownika</summary>
-        <div class="aw-pre" style="margin-top:6px;word-break:break-all">{{ token }}</div>
+        <div class="aw-code" style="margin-top:6px">{{ token }}</div>
         <form method="post" action="{{ url_for('crm_ai_worker_token', wid=w.id) }}" style="margin-top:6px" onsubmit="return confirm('Wygenerować nowy klucz? Stary przestanie działać od razu.')">
           <button class="btn btn-ghost btn-sm" type="submit">Nowy klucz</button>
         </form>
       </details>
-      <label>Instrukcja agenta (system prompt)</label>
-      <div class="aw-pre">{{ prompt }}</div>
+      <details>
+        <summary class="aw-hint" style="cursor:pointer">📜 Instrukcja agenta (system prompt)</summary>
+        <div class="aw-code" style="margin-top:6px;word-break:normal">{{ prompt }}</div>
+      </details>
     </div>
-  </div>
+  </section>
+
+  <section>
+    <div class="aw-h">🛡️ Zasady stałe (każdy pracownik)</div>
+    <div class="aw-box">
+      <ul class="aw-rules" style="padding-left:18px;margin:0">{% for r in fixed_rules %}<li>{{ r }}</li>{% endfor %}</ul>
+    </div>
+  </section>
 </div>
 </div>
-{% include "crm/_dyktowanie.html" %}
+{% endif %}
+</div>
+{% if tab == 'zlecenia' %}{% include "crm/_dyktowanie.html" %}{% endif %}
+{% if tab == 'przeglad' %}
+<script>
+// link „Załatw” z listy pracowników (#potrzeba-N) od razu otwiera formularz tej potrzeby
+(function () {
+  var el = location.hash.indexOf('#potrzeba-') === 0 && document.getElementById(location.hash.slice(1));
+  var d = el && el.querySelector('details.aw-need-d');
+  if (d) { d.open = true; var i = d.querySelector('input[name=answer]'); if (i) i.focus(); }
+})();
+</script>
+{% endif %}
 {% endblock %}

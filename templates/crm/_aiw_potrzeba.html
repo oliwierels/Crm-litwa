@@ -1,18 +1,21 @@
-{# Jedna potrzeba pracownika AI (n) z przyciskami. back = id zlecenia (powrót na stronę zlecenia) albo puste. #}
-<div class="aw-need {{ 'open' if n.status == 'otwarte' else 'done' }}">
+{# Jedna potrzeba pracownika AI (n) z przyciskami. back = id zlecenia (powrót na stronę zlecenia) albo puste.
+   compact = formularz schowany pod „Załatw” (przegląd pracownika — lista ma być krótka). #}
+<div class="aw-need {{ 'open' if n.status == 'otwarte' else 'done' }}" id="potrzeba-{{ n.id }}">
   <div class="aw-need-h">
     <span>{{ '⛔' if n.blocking and n.status == 'otwarte' else ('✓' if n.status == 'zrobione' else ('↷' if n.status == 'pominiete' else '🙋')) }}</span>
     <span class="t">{{ n.title }}</span>
-    <span class="aw-need-tag">{{ need_kinds.get(n.kind, n.kind) }} · {{ need_who.get(n.who, n.who) }}{% if n.source == 'agent' %} · prośba pracownika{% elif n.source == 'crm' %} · CRM{% endif %}</span>
+    <span class="aw-need-tag"><span>{{ need_kinds.get(n.kind, n.kind) }}</span> · <span>{{ need_who.get(n.who, n.who) }}</span>{% if n.source == 'agent' %} · <span>prośba pracownika</span>{% elif n.source == 'crm' %} · CRM{% endif %}</span>
   </div>
   {% if n.why %}<div class="aw-need-w">{{ n.why }}</div>{% endif %}
   {% if n.status == 'otwarte' %}
+  {% if compact %}<details class="aw-need-d"><summary class="btn btn-secondary btn-sm">Załatw</summary>{% endif %}
   <form method="post" action="{{ url_for('crm_ai_worker_need', wid=w.id, nid=n.id) }}" class="aw-need-f">
     <input type="hidden" name="back" value="{{ back or '' }}">
     <input type="text" name="answer" placeholder="Odpowiedź dla pracownika (opcjonalnie): co zrobione, gdzie, decyzja…">
     <button class="btn btn-primary btn-sm" type="submit" name="action" value="zrobione">✓ Zrobione</button>
     <button class="btn btn-ghost btn-sm" type="submit" name="action" value="pominiete">Pomijamy</button>
   </form>
+  {% if compact %}</details>{% endif %}
   {% else %}
   <div class="aw-need-w">{{ 'Zrobione' if n.status == 'zrobione' else 'Pominięte' }}{% if n.resolved_at %} {{ to_local(n.resolved_at).strftime('%d.%m %H:%M') }}{% endif %}{% if n.answer %} — {{ n.answer }}{% endif %}</div>
   {% endif %}

@@ -261,13 +261,133 @@ def _aiw_int(value, default, lo, hi):
         return default
 
 
+# --- co ważne dla osoby, która zarządza pracownikami: czy działa, czego chce ode mnie, jak idzie, sukcesy, problemy ---
+
+AIW_TABS = [("przeglad", "Przegląd"), ("zlecenia", "Zlecenia"), ("firmy", "Firmy"), ("artefakty", "Artefakty"),
+            ("dziennik", "Dziennik"), ("ustawienia", "Ustawienia")]
+AIW_LOG_GROUPS = {"wszystko": ("Wszystko", None), "maile": ("Maile", ("mail_out", "mail_in", "oferta")),
+                  "raporty": ("Raporty", ("raport",)), "eksperymenty": ("Eksperymenty", ("eksperyment",)),
+                  "problemy": ("Problemy", ("korekta", "odbicie", "blokada", "potrzeba")),
+                  "reszta": ("Reszta", ("system", "zlecenie", "cel", "etap", "firma", "artefakt", "wycena", "postep",
+                                        "linkedin", "notatka"))}
+_AIW_WIN_MARKS = tuple(f"→ {AIW_STAGE_LABELS[s]}" for s in ("zainteresowana", "oferta", "umowa"))
+
+
+def aiw_tone(r):
+    """Zdarzenie z dziennika: sukces (win), problem (bad) albo rutyna (None — nie pokazujemy w przeglądzie)."""
+    text = r.text or ""
+    if r.kind in ("mail_in", "oferta", "cel") or (r.kind == "etap" and any(m in text for m in _AIW_WIN_MARKS)):
+        return "win"
+    # potrzeby nie: otwarte są na górze w „Czeka na Was”, nie dublujemy ich w zdarzeniach
+    if r.kind in ("korekta", "odbicie") or (r.kind == "system" and "automatycznie" in text):
+        return "bad"
+    return None
+
+
+def aiw_events(worker_ids, limit=12, tone=None, days=None):
+    """Ważne zdarzenia (sukcesy i problemy) — bez rutyny (maile wychodzące, dodane firmy, wyceny)."""
+    if not worker_ids:
+        return []
+    q = AiWorkerLog.query.filter(AiWorkerLog.worker_id.in_(worker_ids), AiWorkerLog.kind.in_(
+        ("mail_in", "oferta", "cel", "etap", "korekta", "odbicie", "system")))
+    if days:
+        q = q.filter(AiWorkerLog.created_at >= datetime.utcnow() - timedelta(days=days))
+    out = []
+    for r in q.order_by(AiWorkerLog.id.desc()).limit(limit * 10):
+        t = aiw_tone(r)
+        if t and (tone is None or t == tone):
+            out.append((r, t))
+            if len(out) >= limit:
+                break
+    return out
+
+
+def aiw_kpis(worker_ids, days=7):
+    """Liczby okresu: wysłane, odpowiedzi (i % odpowiedzi na zimne maile), zainteresowane, oferty, poprawki, odbicia."""
+    k = {"wyslane": 0, "zimne": 0, "odpowiedzi": 0, "zainteresowane": 0, "oferty": 0, "poprawki": 0, "odbicia": 0}
+    if worker_ids:
+        rows = db.session.query(AiWorkerLog.kind, AiWorkerLog.text, AiWorkerLog.cold).filter(
+            AiWorkerLog.worker_id.in_(worker_ids), AiWorkerLog.created_at >= datetime.utcnow() - timedelta(days=days),
+            AiWorkerLog.kind.in_(("mail_out", "oferta", "mail_in", "etap", "korekta", "odbicie"))).all()
+        for kind, text, cold in rows:
+            if kind in ("mail_out", "oferta"):
+                k["wyslane"] += 1
+                k["zimne"] += 1 if cold else 0
+            k["odpowiedzi"] += kind == "mail_in"
+            k["oferty"] += kind == "oferta"
+            k["poprawki"] += kind == "korekta"
+            k["odbicia"] += kind == "odbicie"
+            k["zainteresowane"] += kind == "etap" and f"→ {AIW_STAGE_LABELS['zainteresowana']}" in (text or "")
+    k["procent_odpowiedzi"] = round(100 * k["odpowiedzi"] / k["zimne"]) if k["zimne"] else None
+    return k
+
+
+def aiw_action_items(workers):
+    """„Czeka na Was”: potrzeby (⛔ najpierw), pytania Claude'a, plany do zatwierdzenia, LinkedIn, szkice zleceń."""
+    by_id = {w.id: w for w in workers}
+    if not by_id:
+        return []
+    items = []
+    for n in (AiWorkerNeed.query.filter(AiWorkerNeed.worker_id.in_(by_id), AiWorkerNeed.status == "otwarte")
+              .order_by(AiWorkerNeed.blocking.desc(), AiWorkerNeed.id)):
+        items.append({"order": 0 if n.blocking else 3, "icon": "⛔" if n.blocking else "🙋", "need": n,
+                      "worker": by_id[n.worker_id], "text": n.title, "sub": n.why or "",
+                      "url": url_for("crm_ai_worker", wid=n.worker_id) + f"#potrzeba-{n.id}"})
+    labels = {"pytania": (1, "❓", "Claude ma pytania do zlecenia", "Odpowiedz"),
+              "gotowe": (2, "📋", "Plan zlecenia czeka na zatwierdzenie", "Sprawdź plan"),
+              "szkic": (5, "✏️", "Szkic zlecenia czeka na opracowanie z Claude'em", "Opracuj")}
+    for b in AiWorkerBrief.query.filter(AiWorkerBrief.worker_id.in_(by_id), AiWorkerBrief.status.in_(labels)):
+        order, icon, text, cta = labels[b.status]
+        items.append({"order": order, "icon": icon, "worker": by_id[b.worker_id], "text": f"{text}: {b.title or b.id}",
+                      "sub": "", "cta": cta, "url": url_for("crm_ai_worker_brief", wid=b.worker_id, bid=b.id)})
+    for wid, n in (db.session.query(AiWorkerLog.worker_id, db.func.count(AiWorkerLog.id))
+                   .filter(AiWorkerLog.worker_id.in_(by_id), AiWorkerLog.kind == "linkedin", AiWorkerLog.done.is_(False))
+                   .group_by(AiWorkerLog.worker_id)):
+        items.append({"order": 4, "icon": "💼", "worker": by_id[wid], "text": f"Wiadomości na LinkedIn do wysłania: {n}",
+                      "sub": "LinkedIn zabrania botów — wysyła człowiek.", "cta": "Pokaż",
+                      "url": url_for("crm_ai_worker", wid=wid) + "#linkedin"})
+    return sorted(items, key=lambda x: x["order"])
+
+
+def aiw_head(w):
+    """Stan pracownika jednym zdaniem: etykieta, ton (ok / czeka / problem) i co z tego wynika."""
+    active = aiw_active_briefs(w)
+    auto = w.status != "pracuje" and AiWorkerLog.query.filter(
+        AiWorkerLog.worker_id == w.id, AiWorkerLog.kind == "system").order_by(AiWorkerLog.id.desc()).first()
+    if w.status != "pracuje":
+        if auto is not None and "automatycznie" in (auto.text or ""):
+            return {"label": "⏸ Wstrzymany automatycznie", "tone": "bad", "why": auto.text}
+        return {"label": "⏸ Wstrzymany", "tone": "idle", "why": "Nic nie robi, dopóki ktoś go nie uruchomi."}
+    if not active:
+        return {"label": "💤 Bez zlecenia", "tone": "wait", "why": "Uruchomiony, ale nie ma zatwierdzonego zlecenia."}
+    if not any(b.status == "zatwierdzone" for b in active):
+        return {"label": "🛠 Przygotowanie", "tone": "wait", "why": "Szuka i przygotowuje; wysyłka po załatwieniu ⛔."}
+    return {"label": "▶ Pracuje", "tone": "ok", "why": aiw_time_problem(w) or ""}
+
+
+def aiw_card(w):
+    """Karta pracownika na liście: stan, główny cel z tempem, dziś, ostatnie ważne zdarzenie, co czeka."""
+    goals = [g for g in AiWorkerGoal.query.filter_by(worker_id=w.id, status="aktywny").order_by(AiWorkerGoal.id)]
+    last = aiw_events([w.id], limit=1)
+    return {"head": aiw_head(w), "goal": aiw_goal_info(goals[0]) if goals else None, "more_goals": max(0, len(goals) - 1),
+            "today": aiw_sent_today(w, cold_only=False), "cap": aiw_daily_cap(w),
+            "briefs": [b.title or f"Zlecenie {b.id}" for b in aiw_active_briefs(w)],
+            "last": last[0] if last else None, "seen": w.last_seen_at,
+            "waiting": AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte").count()
+            + AiWorkerBrief.query.filter(AiWorkerBrief.worker_id == w.id,
+                                         AiWorkerBrief.status.in_(("pytania", "gotowe"))).count()}
+
+
 @app.route("/crm/pracownicy")
 def crm_ai_workers():
     user = get_current_user(request)
     aiw_seed_once(user)
     workers = AiWorker.query.order_by(AiWorker.id).all()
-    return render_template("crm/pracownicy.html", workers=workers, info={w.id: aiw_summary(w) for w in workers},
-                           checker=aiw_checker_stats(), names={w.id: w.name for w in workers}, to_local=to_local)
+    ids = [w.id for w in workers]
+    return render_template("crm/pracownicy.html", workers=workers, cards={w.id: aiw_card(w) for w in workers},
+                           actions=aiw_action_items(workers), kpis=aiw_kpis(ids), wins=aiw_events(ids, 8, "win", days=14),
+                           checker=aiw_checker_stats(), names={w.id: w.name for w in workers}, to_local=to_local,
+                           need_kinds=AIW_NEED_KINDS, need_who=AIW_NEED_WHO)
 
 
 @app.route("/crm/pracownicy/nowy", methods=["POST"])
@@ -295,37 +415,62 @@ def crm_ai_workers_stop():
 
 @app.route("/crm/pracownicy/<int:wid>")
 def crm_ai_worker(wid):
+    """Strona pracownika w zakładkach. Przegląd = to, czego potrzebuje osoba zarządzająca; reszta na żądanie."""
     w = _aiw_or_404(wid)
-    stage = request.args.get("etap", "")
-    q = AiWorkerTarget.query.filter_by(worker_id=w.id)
-    if stage in AIW_STAGE_LABELS:
-        q = q.filter_by(stage=stage)
-    targets = q.order_by(AiWorkerTarget.updated_at.desc()).limit(500).all()
-    briefs = AiWorkerBrief.query.filter_by(worker_id=w.id).order_by(AiWorkerBrief.id.desc()).all()
-    goals = AiWorkerGoal.query.filter_by(worker_id=w.id).order_by(AiWorkerGoal.id).all()
-    log = AiWorkerLog.query.filter_by(worker_id=w.id).order_by(AiWorkerLog.id.desc()).limit(150).all()
+    tab = request.args.get("tab") if request.args.get("tab") in dict(AIW_TABS) else "przeglad"
     sender = aiw_sender(w)
-    login, _pwd = _mailbox_for(sender)
-    login = None if aiw_own_mailbox_problem(w) else login  # własna skrzynka bez hasła — nie udawaj, że działa
-    return render_template(
-        "crm/pracownik.html", w=w, briefs=briefs, statuses=AIW_BRIEF_STATUSES, goals=goals,
-        goal_info={g.id: aiw_goal_info(g) for g in goals}, brief_titles={b.id: b.title or f"Zlecenie {b.id}" for b in briefs},
-        targets=targets, log=log, stage=stage, counts=aiw_counts(w), stages=AIW_STAGES,
-        icons=AIW_LOG_ICONS, sent_today=aiw_sent_today(w), sent_all_today=aiw_sent_today(w, cold_only=False),
-        time_problem=aiw_time_problem(w), fixed_rules=aiw_fixed_rules(w), sender=sender, mailbox_ok=bool(login),
-        prompt=aiw_agent_prompt(w), mcp_url=request.host_url.rstrip("/") + url_for("mcp_ai_worker", wid=w.id),
-        token=aiw_token(w), ai_on=_ai_client() is not None, msg=request.args.get("msg"),
-        artifacts=AiWorkerArtifact.query.filter_by(worker_id=w.id).order_by(AiWorkerArtifact.updated_at.desc()).all(),
-        linkedin=AiWorkerLog.query.filter_by(worker_id=w.id, kind="linkedin", done=False)
-        .order_by(AiWorkerLog.id.desc()).limit(30).all(),
-        approved=[b for b in briefs if b.status in AIW_ACTIVE_BRIEFS],
-        needs=AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte").order_by(
-            AiWorkerNeed.blocking.desc(), AiWorkerNeed.id).all(),
-        needs_done=AiWorkerNeed.query.filter(AiWorkerNeed.worker_id == w.id, AiWorkerNeed.status != "otwarte")
-        .order_by(AiWorkerNeed.resolved_at.desc()).limit(10).all(),
-        need_kinds=AIW_NEED_KINDS, need_who=AIW_NEED_WHO, cfg=aiw_cfg(w), cap=aiw_daily_cap(w),
-        box_key=aiw_mailbox_key(w), owner=aiw_owner(w),
-        warm={t.id for t in targets if aiw_warm(t)}, to_local=to_local)
+    ctx = {"w": w, "tab": tab, "tabs": AIW_TABS, "msg": request.args.get("msg"), "to_local": to_local,
+           "icons": AIW_LOG_ICONS, "statuses": AIW_BRIEF_STATUSES, "need_kinds": AIW_NEED_KINDS,
+           "need_who": AIW_NEED_WHO, "head": aiw_head(w), "sender": sender, "owner": aiw_owner(w),
+           "tab_counts": {"zlecenia": AiWorkerBrief.query.filter(AiWorkerBrief.worker_id == w.id,
+                                                                  AiWorkerBrief.status != "zakonczone").count(),
+                          "firmy": AiWorkerTarget.query.filter_by(worker_id=w.id).count(),
+                          "artefakty": AiWorkerArtifact.query.filter_by(worker_id=w.id).count()}}
+    if tab == "przeglad":
+        goals = AiWorkerGoal.query.filter_by(worker_id=w.id, status="aktywny").order_by(AiWorkerGoal.id).all()
+        briefs = {b.id: b for b in AiWorkerBrief.query.filter_by(worker_id=w.id)}
+        report = AiWorkerLog.query.filter_by(worker_id=w.id, kind="raport").order_by(AiWorkerLog.id.desc()).first()
+        open_titles = {n.title for n in AiWorkerNeed.query.filter_by(worker_id=w.id, status="otwarte")}
+        problems = [n["co"] for n in aiw_crm_needs(w) if n["co"] not in open_titles] \
+            if w.status == "pracuje" or aiw_active_briefs(w) else []
+        ctx.update(actions=aiw_action_items([w]), goals=[(aiw_goal_info(g), briefs.get(g.brief_id)) for g in goals],
+                   kpis=aiw_kpis([w.id]), today=aiw_sent_today(w), today_all=aiw_sent_today(w, cold_only=False),
+                   cap=aiw_daily_cap(w), report=report, events=aiw_events([w.id], 12), problems=problems,
+                   arts=AiWorkerArtifact.query.filter_by(worker_id=w.id).order_by(AiWorkerArtifact.updated_at.desc())
+                   .limit(4).all(), active=aiw_active_briefs(w),
+                   linkedin=AiWorkerLog.query.filter_by(worker_id=w.id, kind="linkedin", done=False)
+                   .order_by(AiWorkerLog.id.desc()).limit(30).all())
+    elif tab == "zlecenia":
+        briefs = AiWorkerBrief.query.filter_by(worker_id=w.id).order_by(AiWorkerBrief.id.desc()).all()
+        goals = AiWorkerGoal.query.filter_by(worker_id=w.id).order_by(AiWorkerGoal.id).all()
+        ctx.update(briefs=briefs, goals=goals, goal_info={g.id: aiw_goal_info(g) for g in goals})
+    elif tab == "firmy":
+        stage = request.args.get("etap", "")
+        q = AiWorkerTarget.query.filter_by(worker_id=w.id)
+        if stage in AIW_STAGE_LABELS:
+            q = q.filter_by(stage=stage)
+        targets = q.order_by(AiWorkerTarget.updated_at.desc()).limit(500).all()
+        ctx.update(targets=targets, stage=stage, counts=aiw_counts(w), aiw_stages=AIW_STAGES,
+                   warm={t.id for t in targets if aiw_warm(t)},
+                   counted=[g for g in AiWorkerGoal.query.filter_by(worker_id=w.id, status="aktywny")
+                            if g.success_stage in AIW_PROGRESS])
+    elif tab == "artefakty":
+        ctx.update(artifacts=AiWorkerArtifact.query.filter_by(worker_id=w.id)
+                   .order_by(AiWorkerArtifact.updated_at.desc()).all())
+    elif tab == "dziennik":
+        group = request.args.get("grupa") if request.args.get("grupa") in AIW_LOG_GROUPS else "wszystko"
+        q = AiWorkerLog.query.filter_by(worker_id=w.id)
+        if AIW_LOG_GROUPS[group][1]:
+            q = q.filter(AiWorkerLog.kind.in_(AIW_LOG_GROUPS[group][1]))
+        ctx.update(log=q.order_by(AiWorkerLog.id.desc()).limit(300).all(), group=group, groups=AIW_LOG_GROUPS,
+                   needs_done=AiWorkerNeed.query.filter(AiWorkerNeed.worker_id == w.id, AiWorkerNeed.status != "otwarte")
+                   .order_by(AiWorkerNeed.resolved_at.desc()).limit(20).all())
+    else:  # ustawienia
+        login, _pwd = _mailbox_for(sender)
+        ctx.update(fixed_rules=aiw_fixed_rules(w), prompt=aiw_agent_prompt(w), token=aiw_token(w), cfg=aiw_cfg(w),
+                   mcp_url=request.host_url.rstrip("/") + url_for("mcp_ai_worker", wid=w.id),
+                   box_key=aiw_mailbox_key(w), mailbox_ok=bool(login) and not aiw_own_mailbox_problem(w))
+    return render_template("crm/pracownik.html", **ctx)
 
 
 @app.route("/crm/pracownicy/<int:wid>/ustawienia", methods=["POST"])
@@ -348,14 +493,14 @@ def crm_ai_worker_settings(wid):
     box = (f.get("skrzynka") or "").strip().lower()
     if box and not EMAIL_RE.match(box):
         db.session.rollback()
-        return redirect(url_for("crm_ai_worker", wid=w.id, msg="Niepoprawny adres skrzynki pracownika."))
+        return redirect(url_for("crm_ai_worker", wid=w.id, tab="ustawienia", msg="Niepoprawny adres skrzynki pracownika."))
     cfg = aiw_cfg(w)
     aiw_set_cfg(w, rozgrzewka=f.get("rozgrzewka") == "1", start=_aiw_int(f.get("rozgrzewka_start"), cfg["start"], 1, 200),
                 krok=_aiw_int(f.get("rozgrzewka_krok"), cfg["krok"], 0, 100), skrzynka=box,
                 nadawca=(f.get("nadawca") or "").strip()[:80])
     aiw_log(w, "system", f"Ustawienia zmienione przez {user['name']}")
     db.session.commit()
-    return redirect(url_for("crm_ai_worker", wid=w.id, msg="Zapisano ustawienia."))
+    return redirect(url_for("crm_ai_worker", wid=w.id, tab="ustawienia", msg="Zapisano ustawienia."))
 
 
 @app.route("/crm/pracownicy/<int:wid>/status", methods=["POST"])
@@ -376,7 +521,7 @@ def crm_ai_worker_token(wid):
     aiw_token(w, renew=True)
     aiw_log(w, "system", f"🔑 Nowy klucz konektora ({user['name']}) — stary nie działa.")
     db.session.commit()
-    return redirect(url_for("crm_ai_worker", wid=w.id, msg="Nowy klucz gotowy — wpisz go w agencie.") + "#podlaczenie")
+    return redirect(url_for("crm_ai_worker", wid=w.id, tab="ustawienia", msg="Nowy klucz gotowy — wpisz go w agencie.") + "#podlaczenie")
 
 
 @app.route("/crm/pracownicy/<int:wid>/cel/<int:gid>", methods=["POST"])
@@ -391,7 +536,7 @@ def crm_ai_worker_goal(wid, gid):
         g.done_at = None if st == "aktywny" else datetime.utcnow()
         aiw_log(w, "cel", f"Cel „{g.title}” → {st} ({user['name']})")
         db.session.commit()
-    return redirect(url_for("crm_ai_worker", wid=w.id) + "#zlecenia")
+    return redirect(url_for("crm_ai_worker", wid=w.id, tab="zlecenia"))
 
 
 @app.route("/crm/pracownicy/<int:wid>/firmy", methods=["POST"])
@@ -403,7 +548,7 @@ def crm_ai_worker_targets_add(wid):
     db.session.commit()
     msg = f"Dodano {len(added)} firm." + (f" Pominięto {len(skipped)}: " + "; ".join(
         f"{s['firma'] or s['email']} ({s['powod']})" for s in skipped[:8]) if skipped else "")
-    return redirect(url_for("crm_ai_worker", wid=w.id, msg=msg) + "#firmy")
+    return redirect(url_for("crm_ai_worker", wid=w.id, tab="firmy", msg=msg))
 
 
 @app.route("/crm/pracownicy/<int:wid>/firma/<int:tid>", methods=["POST"])
@@ -418,7 +563,7 @@ def crm_ai_worker_target(wid, tid):
             aiw_make_lead(w, t)
         aiw_set_stage(w, t, stage, user["name"])
         db.session.commit()
-    return redirect(url_for("crm_ai_worker", wid=w.id, etap=request.form.get("etap") or None) + "#firmy")
+    return redirect(url_for("crm_ai_worker", wid=w.id, tab="firmy", etap=request.form.get("etap") or None))
 
 
 @app.route("/crm/pracownicy/<int:wid>/wpis/<int:lid>/zrobione", methods=["POST"])
@@ -439,7 +584,7 @@ def crm_ai_worker_brief_new(wid):
     w, user = _aiw_or_404(wid), get_current_user(request)
     idea = (request.form.get("idea") or "").replace("\r\n", "\n").strip()[:30000]
     if not idea:
-        return redirect(url_for("crm_ai_worker", wid=w.id, msg="Opisz pomysł na zlecenie.") + "#zlecenia")
+        return redirect(url_for("crm_ai_worker", wid=w.id, tab="zlecenia", msg="Opisz pomysł na zlecenie."))
     b = AiWorkerBrief(worker_id=w.id, idea=idea, created_by=user["id"],
                       title=(request.form.get("title") or "").strip()[:200] or None)
     db.session.add(b)
@@ -521,7 +666,7 @@ def crm_ai_worker_brief_approve(wid, bid):
     if b.status != "gotowe" or not aiw_json(b.plan, {}).get("zadania"):
         return redirect(url_for("crm_ai_worker_brief", wid=w.id, bid=b.id, msg="Najpierw plan od Claude'a."))
     aiw_approve_brief(b, user)
-    return redirect(url_for("crm_ai_worker", wid=w.id, msg=f"Zlecenie „{b.title}” zatwierdzone.") + "#zlecenia")
+    return redirect(url_for("crm_ai_worker_brief", wid=w.id, bid=b.id, msg=f"Zlecenie „{b.title}” zatwierdzone."))
 
 
 @app.route("/crm/pracownicy/<int:wid>/potrzeba/<int:nid>", methods=["POST"])
@@ -544,7 +689,7 @@ def crm_ai_worker_need(wid, nid):
     back = request.form.get("back") or ""
     if back.isdigit():
         return redirect(url_for("crm_ai_worker_brief", wid=w.id, bid=int(back)) + "#przygotowanie")
-    return redirect(url_for("crm_ai_worker", wid=w.id) + "#potrzeby")
+    return redirect(url_for("crm_ai_worker", wid=w.id))
 
 
 @app.route("/crm/pracownicy/<int:wid>/zlecenie/<int:bid>/start", methods=["POST"])
@@ -571,7 +716,7 @@ def crm_ai_worker_brief_finish(wid, bid):
             n.status, n.resolved_at, n.resolved_by, n.answer = "pominiete", datetime.utcnow(), user["id"], "zlecenie zakończone"
         aiw_log(w, "zlecenie", f"„{b.title or b.id}” zakończone przez {user['name']}")
         db.session.commit()
-    return redirect(url_for("crm_ai_worker", wid=w.id) + "#zlecenia")
+    return redirect(url_for("crm_ai_worker", wid=w.id, tab="zlecenia"))
 
 
 # --- artefakty ---

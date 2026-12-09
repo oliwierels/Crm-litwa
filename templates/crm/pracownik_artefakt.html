@@ -3,7 +3,7 @@
 {% block page_title %}🗂️ {{ a.title }}{% endblock %}
 {% block topbar_actions %}
 <a href="{{ url_for('crm_ai_worker_artifact_raw', wid=w.id, aid=a.id) }}" class="btn btn-secondary btn-sm" target="_blank" rel="noopener">⬇ Otwórz / pobierz</a>
-<a href="{{ url_for('crm_ai_worker', wid=w.id) }}#artefakty" class="btn btn-secondary btn-sm">← {{ w.name }}</a>
+<a href="{{ url_for('crm_ai_worker', wid=w.id, tab='artefakty') }}" class="btn btn-secondary btn-sm">← {{ w.name }}</a>
 {% endblock %}
 
 {% block extra_head %}
