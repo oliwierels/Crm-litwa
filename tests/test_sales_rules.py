@@ -11,11 +11,11 @@ def lead(**k):
     return NS(**base)
 
 
-def test_lost_requires_reason_and_comment_for_other():
+def test_lost_requires_reason_but_never_a_comment():
     g = sr.stage_gate(lead(), "Stracony", {})
     assert g["need"] == ["lost_reason"] and "powód straty" in g["message"]
-    g = sr.stage_gate(lead(), "Stracony", {"lost_reason": "inne"})
-    assert g["need"] == ["lost_comment"]
+    for reason in ("inne", "nie_chce", "odwolany"):  # sam wybór z listy wystarcza, komentarz opcjonalny
+        assert not sr.stage_gate(lead(), "Stracony", {"lost_reason": reason})["message"]
     assert not sr.stage_gate(lead(), "Stracony", {"lost_reason": "inne", "lost_comment": "x"})["message"]
     assert not sr.stage_gate(lead(), "Stracony", {"lost_reason": "cena"})["message"]
 

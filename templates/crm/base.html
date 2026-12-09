@@ -1019,9 +1019,9 @@ function sgOpen(gate, stage) {
       + '<b style="color:var(--red)">Najpierw popraw w leadzie (Edytuj):</b><ul style="margin:4px 0 0 16px;padding:0">'
       + errs.map(e => '<li>' + sgEsc(e) + '</li>').join('') + '</ul></div>';
     if (need.includes('lost_reason') || need.includes('lost_comment')) {
-      h += '<div><label>Powód straty *</label><select id="sg-lost" onchange="document.getElementById(\'sg-lc-req\').style.display=this.value===\'inne\'?\'inline\':\'none\'">'
+      h += '<div><label>Powód straty *</label><select id="sg-lost">'
         + '<option value="">— wybierz —</option>' + Object.entries(SG_DATA.lost).map(([k, v]) => `<option value="${k}">${sgEsc(v)}</option>`).join('')
-        + '</select></div><div><label>Komentarz <span id="sg-lc-req" style="display:none;color:var(--red)">* (wymagany przy „inne”)</span></label>'
+        + '</select></div><div><label>Komentarz <span style="color:var(--muted)">(opcjonalnie)</span></label>'
         + '<textarea id="sg-lc" rows="2" placeholder="np. wybrali tańszą ofertę z animatorem"></textarea></div>';
     }
     if (need.includes('win_confirmation')) {
@@ -1050,8 +1050,7 @@ function sgOpen(gate, stage) {
 function sgSubmit() {
   const out = {}, need = window._sgNeed || [], err = document.getElementById('sg-err');
   const lost = document.getElementById('sg-lost'), lc = document.getElementById('sg-lc');
-  if (lost) { if (!lost.value) { err.textContent = 'Wybierz powód straty.'; return; } out.lost_reason = lost.value; out.lost_comment = lc.value.trim();
-    if (lost.value === 'inne' && !out.lost_comment) { err.textContent = 'Przy „inne” wpisz komentarz.'; return; } }
+  if (lost) { if (!lost.value) { err.textContent = 'Wybierz powód straty.'; return; } out.lost_reason = lost.value; out.lost_comment = lc.value.trim(); }
   if (need.includes('win_confirmation')) { const r = document.querySelector('input[name="sg-win"]:checked'); if (!r) { err.textContent = 'Wybierz potwierdzenie wygranej.'; return; } out.win_confirmation = r.value; }
   const t = document.getElementById('sg-type'); if (t) { if (!t.value) { err.textContent = 'Wybierz typ klienta.'; return; } out.client_type = t.value; }
   if (window._sgWarn) { if (!document.getElementById('sg-warn').checked) { err.textContent = 'Potwierdź, że sprawdziłeś kwotę.'; return; } out.confirm_warning = '1'; }

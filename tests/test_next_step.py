@@ -171,12 +171,13 @@ def test_lead_page_asks_for_next_step_and_is_easy_to_close(app):
     assert "if (event.target === this) nsClose()" in html and "e.key === 'Escape'" in html, "kliknięcie obok i Esc"
     assert f"'ns-closed-{lead.id}'" in html and "localStorage.setItem(NS_KEY, nsToday())" in html, "pamięta do końca dnia"
     assert 'id="ns-bar"' in html and "Ustal teraz" in html
+    assert 'name="notes" required' not in html and "minlength=\"3\"" not in html, "opis kroku nie jest obowiązkowy"
     due = (date.today() + timedelta(days=2)).isoformat()
-    r = c.post(f"/crm/leads/{lead.id}/activities/add",
-               data={"kind": "call", "due_date": due, "notes": "Zadzwonić o termin", "assigned_to": "1"})
+    r = c.post(f"/crm/leads/{lead.id}/activities/add", data={"kind": "call", "due_date": due, "assigned_to": "1"})
     assert r.status_code == 302
     a = open_tasks(lead)[0]
-    assert a.kind == "call" and a.created_by is not None and a.due_date.date().isoformat() == due
+    assert a.kind == "call" and a.created_by is not None and a.due_date.date().isoformat() == due and not a.notes, \
+        "sam telefon z datą wystarczy — bez opisu"
     assert "Ustal następny krok" not in c.get(f"/crm/leads/{lead.id}").get_data(as_text=True)
     for other in (mk("Już Wygrany", stage="Wygrany"), mk("Stracony", stage="Stracony"),
                   mk("W Poczekalni", stage="Nowy", clickup_pending=True)):

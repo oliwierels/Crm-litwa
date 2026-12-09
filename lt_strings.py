@@ -1413,4 +1413,15 @@ LT = {
     "LinkedIn zabrania botów — wysyła człowiek.": "LinkedIn draudžia botus – siunčia žmogus.",
     "Własna skrzynka pracownika (opcjonalnie — osobna reputacja, zalecana przy dużym outreachu)": "Sava darbuotojo dėžutė (neprivaloma – atskira reputacija, rekomenduojama didelei siuntai)",
     "„Nowe maile / dzień” liczy maile do firm, które jeszcze nie odpisały. Odpowiedzi w trwającej rozmowie limitu nie zjadają (odstęp i godziny — tak). Odbite maile (zły adres) CRM wyłapuje sam; przy 5+ odbiciach i ≥ 8% wysłanych w 7 dni pracownik sam się wstrzymuje.": "„Nauji laiškai / diena“ skaičiuoja laiškus įmonėms, kurios dar neatsakė. Atsakymai vykstančiame pokalbyje limito nenaudoja (intervalas ir valandos – taip). Atmestus laiškus (blogas adresas) CRM pagauna pats; esant 5+ atmetimams ir ≥ 8 % išsiųstų per 7 d. darbuotojas pats sustoja.",
+    # --- Powody straty (bez obowiązkowego komentarza) ---
+    "Cena lub budżet": "Kaina arba biudžetas",
+    "Klient po prostu nie chce robota": "Klientas tiesiog nenori roboto",
+    "Event odwołany": "Renginys atšauktas",
+    "Wybrali innego dostawcę": "Pasirinko kitą tiekėją",
+    "Brak decyzji (np. klienta agencji)": "Nėra sprendimo (pvz., agentūros kliento)",
+    "Brak kontaktu": "Nėra kontakto",
+    "Odrzuciliśmy sami (słaby klient)": "Atmetėme patys (silpnas klientas)",
+    "Termin zajęty lub brak robota": "Data užimta arba nėra roboto",
+    "Powód straty": "Praradimo priežastis",
+    "Komentarz": "Komentaras",
 }

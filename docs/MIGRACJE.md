@@ -11,7 +11,7 @@ dopiero przy zmianie etapu albo wysyłce oferty.
 | leads | client_type | VARCHAR(20) | typ klienta: firma / prywatna / agencja / partner |
 | leads | country | VARCHAR(4) | kraj (PL, LT, DE, RO…); pusty = podpowiedź z danych leada |
 | leads | lost_reason | VARCHAR(30) | powód straty |
-| leads | lost_comment | TEXT | komentarz do powodu („inne”) |
+| leads | lost_comment | TEXT | komentarz do powodu straty (opcjonalny) |
 | leads | win_confirmation | VARCHAR(20) | podstawa wygranej: umowa / mail |
 | leads | call_answers | TEXT (JSON) | odpowiedzi z telefonu potwierdzającego |
 | leads | response_alert_at | TIMESTAMP | kiedy zgłoszono przekroczony czas reakcji (P2) |

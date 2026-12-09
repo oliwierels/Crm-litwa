@@ -5,7 +5,7 @@ liczenie prób kontaktu i czasu reakcji w godzinach pracy. CRM woła te funkcje 
 wysyłce oferty, odhaczaniu zadań i w statystykach — dzięki temu UI, API i MCP mają te same reguły.
 
 Decyzje (Krok 2), które tu są zapisane — zmiana = edycja stałych poniżej:
-- powody straty: LOST_REASONS („inne” wymaga komentarza),
+- powody straty: LOST_REASONS (wybór z listy wystarcza — komentarz zawsze opcjonalny),
 - Wygrany: umowa podpisana ALBO pisemne potwierdzenie mailem ALBO potwierdzenie telefoniczne + wartość > 0
   (data wydarzenia NIE jest wymagana — umowa bywa podpisana, a dokładny dzień klient ustala później); wartość różna
   od ostatniej wysłanej oferty = ostrzeżenie do potwierdzenia; umowę można wysłać już przed wygraną (Nowy / Oferta),
@@ -27,12 +27,14 @@ from datetime import date, datetime, time, timedelta
 
 LOST_REASONS = {
     "cena": "Cena lub budżet",
+    "nie_chce": "Klient po prostu nie chce robota",
+    "odwolany": "Event odwołany",
     "konkurencja": "Wybrali innego dostawcę",
     "brak_decyzji": "Brak decyzji (np. klienta agencji)",
     "brak_kontaktu": "Brak kontaktu",
     "odrzucony": "Odrzuciliśmy sami (słaby klient)",
     "termin": "Termin zajęty lub brak robota",
-    "inne": "Inne (wymaga komentarza)",
+    "inne": "Inne",
 }
 CLIENT_TYPES = {
     "firma": "Firma / instytucja",
@@ -177,10 +179,8 @@ def stage_gate(lead, new_stage, data, *, event_dates=(), last_offer_value=None, 
     old = lead.stage
     if new_stage == "Stracony" and old != "Stracony":
         reason = (data.get("lost_reason") or "").strip()
-        if reason not in LOST_REASONS:
+        if reason not in LOST_REASONS:  # komentarz do powodu jest zawsze opcjonalny
             need.append("lost_reason")
-        elif reason == "inne" and not (data.get("lost_comment") or "").strip():
-            need.append("lost_comment")
     if new_stage in WON and old not in WON:
         conf = (data.get("win_confirmation") or "").strip()
         if conf not in WIN_CONFIRMATIONS and not contract_signed:
@@ -194,7 +194,7 @@ def stage_gate(lead, new_stage, data, *, event_dates=(), last_offer_value=None, 
                 warnings.append(f"wartość leada {value:,.0f} różni się od ostatniej wysłanej oferty "
                                 f"{float(last_offer_value):,.0f} — sprawdź kwotę".replace(",", " "))
     parts = []
-    labels = {"lost_reason": "powód straty", "lost_comment": "komentarz do powodu „inne”",
+    labels = {"lost_reason": "powód straty",
               "win_confirmation": "potwierdzenie (umowa podpisana albo pisemne potwierdzenie mailem)"}
     if need:
         parts.append("uzupełnij: " + ", ".join(labels[n] for n in need))
