@@ -70,6 +70,21 @@ def test_month_dashboard_counts_sources_and_closing(app):
     assert c.get("/crm/miesiac?m=1999-01").status_code == 200 and c.get("/crm/miesiac?m=zle").status_code == 200
 
 
+def test_no_answer_counts_missed_calls_from_task_comments(app):
+    """Nieodebrany telefon zapisany wcześniej przyciskiem 📵 przy zadaniu (komentarz) też jest próbą."""
+    lead = mk("Komentarz Zadania", "ClickUp", datetime.utcnow() - timedelta(minutes=30), contact_phone="600700801")
+    task = crm.Activity(lead_id=lead.id, kind="call", due_date=datetime.utcnow(), assigned_to=crm.USERS[0]["id"])
+    crm.db.session.add(task)
+    crm.db.session.flush()
+    crm.db.session.add(crm.ActivityComment(activity_id=task.id, author_id=crm.USERS[0]["id"], text="📵 Nie odebrał (1. próba)"))
+    crm.db.session.commit()
+    assert crm.no_answer_info(lead.id)["n"] == 1
+    c = crm.app.test_client()
+    r = c.post(f"/crm/leads/{lead.id}/nie-odebral", headers={"X-Requested-With": "fetch"})
+    assert "×2" in r.json["label"], "druga próba, nie pierwsza"
+    assert "(2. próba)" in crm.Activity.query.filter_by(lead_id=lead.id, outcome="nie_odebral").one().notes
+
+
 def test_no_answer_keeps_lead_waiting_and_red(app):
     lead = mk("Nie Odbiera", "Formularz 33bots.pl", datetime.utcnow() - timedelta(minutes=20), contact_phone="600700800")
     uid = crm.USERS[0]["id"]

@@ -89,17 +89,21 @@ NO_ANSWER_NOTE = "📵 Zadzwoniłem — nie odebrał"
 
 
 def no_answer_info(lead_id):
-    """Nieodebrane telefony leada: {"n": ile, "at": "14:05" / "12.12 14:05", "who": kto} (n=0 — nie było)."""
+    """Nieodebrane telefony leada: {"n": ile, "at": "14:05" / "12.12 14:05", "who": kto} (n=0 — nie było).
+    Liczą się wpisy „📵” (ten przycisk, lista do obdzwonienia) i komentarze „📵” przy zadaniach (przycisk 📵 zadania)."""
     try:
-        q = Activity.query.filter(Activity.lead_id == lead_id, Activity.done.is_(True), Activity.notes.like("📵%"))
-        n = q.count()
-        if not n:
+        tries = [(a.done_at or a.created_at, a.assigned_to) for a in Activity.query.filter(
+            Activity.lead_id == lead_id, Activity.done.is_(True), Activity.notes.like("📵%"))]
+        tries += [(at, who) for at, who in db.session.query(ActivityComment.created_at, ActivityComment.author_id)
+                  .join(Activity, ActivityComment.activity_id == Activity.id)
+                  .filter(Activity.lead_id == lead_id, ActivityComment.text.like("📵%"))]
+        if not tries:
             return {"n": 0}
-        last = q.order_by(Activity.done_at.desc(), Activity.id.desc()).first()
-        when = to_local(last.done_at or last.created_at)
+        at, who = max(tries, key=lambda t: t[0] or datetime.min)
+        when = to_local(at or datetime.utcnow())
         today = to_local(datetime.utcnow()).date()
-        return {"n": n, "at": f"{when:%H:%M}" if when.date() == today else f"{when:%d.%m %H:%M}",
-                "who": USERS_BY_ID.get(last.assigned_to, {}).get("name", "")}
+        return {"n": len(tries), "at": f"{when:%H:%M}" if when.date() == today else f"{when:%d.%m %H:%M}",
+                "who": USERS_BY_ID.get(who, {}).get("name", "")}
     except Exception:
         db.session.rollback()
         return {"n": 0}
