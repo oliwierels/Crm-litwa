@@ -110,7 +110,8 @@
     <span style="text-transform:none;letter-spacing:0;font-weight:400;color:var(--muted)">· każdy nowy lead obsługujemy tego samego dnia</span></div>
   <div class="panel-body" style="padding:0 16px">
     {% for l in fc_rows %}
-    <div class="act-row" data-fc="{{ l.id }}" {% if l.direct %}style="margin:6px -10px;padding:10px;border-radius:10px;border:1px solid rgba(227,166,59,.55);border-left:4px solid #e3a63b;background:linear-gradient(90deg, rgba(227,166,59,.10), transparent 55%);box-shadow:0 10px 26px -16px rgba(227,166,59,.7)"
+    {% set na = no_answer_info(l.id) %}
+    <div class="act-row {{ 'na-row' if na.n }}" data-fc="{{ l.id }}" {% if l.direct %}style="margin:6px -10px;padding:10px;border-radius:10px;border:1px solid rgba(227,166,59,.55);border-left:4px solid #e3a63b;background:linear-gradient(90deg, rgba(227,166,59,.10), transparent 55%);box-shadow:0 10px 26px -16px rgba(227,166,59,.7)"
          title="Sam do nas napisał (formularz / mail) — obsłuż w pierwszej kolejności"{% endif %}>
       <div class="act-icon">📞</div>
       <div class="act-body">
@@ -118,6 +119,7 @@
         {% if l.source and is_direct_lead(l.source) %} <span class="direct-tag"><span class="direct-spark">✦</span> {{ direct_label(l.source) }}</span>{% endif %}
         <div class="act-meta">{{ l.contact }}{% if l.phone %}{{ ' · ' if l.contact }}📞 <a href="tel:{{ l.phone|replace(' ', '') }}" style="text-decoration:underline;font-weight:600;color:var(--text)">{{ l.phone }}</a>{% endif %}{% if not l.phone and l.email %}{{ ' · ' if l.contact }}✉️ {{ l.email }}{% endif %}</div>
         <div class="act-meta">wpadł {{ l.when }}{% if l.age_h < 24 %} ({{ l.age_h|round|int }} h temu){% endif %}{% if not l.mine and l.owner %} · 👤 {{ l.owner }}{% endif %}{% if l.source %} · {{ l.source }}{% endif %}</div>
+        <span class="na-badge" style="margin-top:4px" {{ 'hidden' if not na.n }}>{{ no_answer_label(na) }}</span>
       </div>
       <div class="act-right">
         <div style="display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap">
@@ -127,6 +129,7 @@
             {% for k, v in client_types.items() %}<option value="{{ k }}" {{ 'selected' if k == l.ct_hint }}>{{ v }}</option>{% endfor %}
           </select>{% endif %}
           <button class="btn btn-primary btn-sm" style="font-size:11px" title="Rozmowa odbyta — lead obsłużony" onclick="fcCalled({{ l.id }}, this)">✅ Zadzwoniłem</button>
+          <button class="btn btn-secondary btn-sm" style="font-size:11px" title="Zapisuje próbę — lead zostaje tutaj (na czerwono), bez maila i bez zadania" onclick="fcNoAnswer({{ l.id }}, this)">📵 Nie odebrał</button>
         </div>
       </div>
     </div>
@@ -134,6 +137,18 @@
   </div>
 </div>
 <script>
+function fcNoAnswer(id, btn) {
+  if (typeof naCall === 'function') return naCall(id, btn);  // okno nowych leadów ma tę samą funkcję
+  btn.disabled = true;
+  fetch('/crm/leads/' + id + '/nie-odebral', {method: 'POST', headers: {'X-Requested-With': 'fetch'}})
+    .then(r => r.json()).then(d => {
+      btn.disabled = false;
+      const row = document.querySelector('[data-fc="' + id + '"]');
+      if (!row || !d || !d.ok) return;
+      row.classList.add('na-row');
+      const b = row.querySelector('.na-badge'); if (b) { b.textContent = d.label; b.hidden = false; }
+    }).catch(() => { btn.disabled = false; });
+}
 function fcCalled(id, btn) {
   const fd = new FormData(); fd.append('how', 'telefon');
   const ct = btn.closest('[data-fc]') && btn.closest('[data-fc]').querySelector('.fc-ct');

@@ -22,9 +22,11 @@
 .fc-acts input[type=text] { flex: 1 1 160px; min-width: 0; }
 .fc-row { display: flex; gap: 6px; flex-wrap: wrap; }
 </style>
-<div class="fc-card" id="first-call">
+{% set fc_na = no_answer_info(lead.id) %}
+<div class="fc-card {{ 'na-row' if fc_na.n }}" id="first-call">
   <div class="fc-main">
     <div class="fc-kicker">📞 Pierwszy kontakt — nowy lead czeka na telefon</div>
+    {% if fc_na.n %}<div style="margin-top:6px"><span class="na-badge">{{ no_answer_label(fc_na) }}</span></div>{% endif %}
     <div class="fc-who">{{ lead.contact_name or lead.company }}{% if lead.contact_name and lead.company and lead.company != lead.contact_name %} <span>· {{ lead.company }}</span>{% endif %}</div>
     {% if fc_phone %}
     <div class="fc-phone-row">
@@ -52,8 +54,11 @@
     </form>
     {% if request.args.get('typ') and not lead.client_type %}<div style="color:var(--red);font-size:12.5px">Wybierz typ klienta — po rozmowie wiadomo, kto to.</div>{% endif %}
     <div class="fc-row">
+      <form method="POST" action="{{ url_for('crm_lead_no_answer', lead_id=lead.id) }}" style="display:inline">
+        <button class="btn btn-secondary btn-sm" type="submit" title="Zapisuje próbę — lead zostaje w oczekujących (na czerwono), bez maila i bez zadania">📵 Zadzwoniłem, nie odebrał</button>
+      </form>
       {% if lead.emails %}
-      <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_mail_compose', lead=lead.id, auto=1, ai=fc_nocall) }}">📵 Nie odebrał → mail</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_mail_compose', lead=lead.id, auto=1, ai=fc_nocall) }}">✉️ Nie odebrał → mail</a>
       <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_mail_compose', lead=lead.id, auto=1, ai=fc_ask) }}">✉️ Mail z prośbą o dane</a>
       {% endif %}
       <form method="POST" action="{{ url_for('crm_lead_handled', lead_id=lead.id) }}" style="display:inline">

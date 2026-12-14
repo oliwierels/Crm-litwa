@@ -83,13 +83,15 @@
     {% for l in sec_rows %}
     {% set ask = "Napisz maila do nowego klienta: podziękuj za zapytanie o wynajem humanoidalnego robota Unitree G1 i poproś o brakujące informacje potrzebne do wyceny (data, miasto i miejsce, godziny od–do, rodzaj wydarzenia, liczba gości) — pytaj tylko o to, czego nie ma w danych leada. " %}
     {% set nocall = "Dzwoniliśmy do klienta w sprawie jego zapytania, ale nie odebrał. " ~ ask %}
-    <div class="al-row {{ 'al-old' if l.old }} {{ 'al-direct' if l.direct }}" data-lead="{{ l.id }}">
+    {% set na = no_answer_info(l.id) %}
+    <div class="al-row {{ 'al-old' if l.old }} {{ 'al-direct' if l.direct }} {{ 'na-row' if na.n }}" data-lead="{{ l.id }}">
       {% if l.direct %}<div class="al-prio"><span class="direct-spark">✦</span> Sam do nas napisał — obsłuż w pierwszej kolejności</div>{% endif %}
       <div class="al-top">
         <b>{{ l.flag ~ ' ' if l.flag }}{{ l.company }}</b>{% if l.source and is_direct_lead(l.source) %} <span class="direct-tag" title="Sam do nas napisał ({{ l.source }}) — zwykle lepszy lead niż z reklamy"><span class="direct-spark">✦</span> {{ direct_label(l.source) }}</span>{% endif %}
         <span class="al-meta">{{ l.contact }}{% if l.phone %} · 📞 <a href="tel:{{ l.phone }}" style="color:inherit">{{ l.phone }}</a>{% endif %}{% if l.email %} · ✉️ {{ l.email }}{% endif %}{% if l.source %} · {{ l.source }}{% endif %}{% if l.owner %} · 👤 {{ l.owner }}{% endif %}</span>
         <span class="al-age">{{ '⚠️ z poprzedniego dnia · ' if l.old }}wpadł {{ l.when }}{% if l.age_h < 24 %} ({{ l.age_h|round|int }} h temu){% endif %}</span>
         {% if l.resp_min is not none %}<span class="al-age {{ 'al-late' if l.late }}">⏱ {{ response_label(l.resp_min) }} pracy bez odpowiedzi{{ ' — przekroczony cel ' ~ l.target ~ ' min' if l.late }}</span>{% endif %}
+        <span class="na-badge" {{ 'hidden' if not na.n }}>{{ no_answer_label(na) }}</span>
       </div>
       {% if l.notes %}<div class="al-notes">{{ l.notes }}</div>{% endif %}
       <div class="al-acts">
@@ -100,7 +102,8 @@
           {% for k, v in client_types.items() %}<option value="{{ k }}" {{ 'selected' if k == l.ct_hint }}>{{ v }}</option>{% endfor %}
         </select>{% endif %}
         <button type="button" class="al-ok" onclick="alHandled({{ l.id }}, 'telefon', this)">📞 Zadzwoniłem — obsłużony</button>
-        <a href="{{ url_for('crm_mail_compose', lead=l.id, auto=1, ai=nocall) }}" {{ 'disabled' if not l.has_email }} title="{{ 'Brak e-maila w leadzie' if not l.has_email }}" {% if not l.has_email %}onclick="return false"{% endif %}>📵 Nie odebrał → mail</a>
+        <button type="button" onclick="naCall({{ l.id }}, this)" title="Zapisuje próbę — lead zostaje w oczekujących (na czerwono), bez maila i bez zadania">📵 Zadzwoniłem, nie odebrał</button>
+        <a href="{{ url_for('crm_mail_compose', lead=l.id, auto=1, ai=nocall) }}" {{ 'disabled' if not l.has_email }} title="{{ 'Brak e-maila w leadzie' if not l.has_email }}" {% if not l.has_email %}onclick="return false"{% endif %}>✉️ Nie odebrał → mail</a>
         <a href="{{ url_for('crm_mail_compose', lead=l.id, auto=1, ai=ask) }}" {{ 'disabled' if not l.has_email }} {% if not l.has_email %}onclick="return false"{% endif %}>✉️ Mail z prośbą o dane (Claude)</a>
         <a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}#oferta-ai">📄 Oferta z Claude</a>
         <button type="button" onclick="alHandled({{ l.id }}, 'inne', this)">✅ Obsłużony</button>
@@ -168,6 +171,20 @@
       .then(r => r.json()).then(d => {
         if (d && d.error) { btn.disabled = false; alert(d.error); return; }
         gone('[data-lead="' + id + '"]');
+      }).catch(() => { btn.disabled = false; });
+  };
+  // „📵 Zadzwoniłem, nie odebrał” — lead zostaje w oknie, tylko z czerwonym oznaczeniem (wspólne z „Pilne” w Moim dniu)
+  window.naCall = function (id, btn) {
+    btn.disabled = true;
+    fetch('/crm/leads/' + id + '/nie-odebral', {method: 'POST', headers: {'X-Requested-With': 'fetch'}})
+      .then(r => r.json()).then(d => {
+        btn.disabled = false;
+        if (!d || !d.ok) return;
+        document.querySelectorAll('[data-lead="' + id + '"], [data-fc="' + id + '"]').forEach(row => {
+          row.classList.add('na-row');
+          const b = row.querySelector('.na-badge'); if (b) { b.textContent = d.label; b.hidden = false; }
+        });
+        if (typeof crmToast === 'function') crmToast('Zapisano: nie odebrał — lead czeka dalej');
       }).catch(() => { btn.disabled = false; });
   };
   window.alTask = function (id, action, btn) {

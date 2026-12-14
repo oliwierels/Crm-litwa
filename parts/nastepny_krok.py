@@ -81,5 +81,56 @@ def cleanup_won_tasks_once():
     return removed
 
 
+# --- „📵 Zadzwoniłem, nie odebrał”: próba zapisana, lead ZOSTAJE w oczekujących (czerwony), bez zadania i bez maila ---
+# Często lepiej zadzwonić jeszcze raz za godzinę niż od razu pisać maila. Nieodebrany telefon to nie kontakt
+# (unhandled_leads pomija wpisy „📵”), więc lead dalej świeci się w oknie nowych leadów, w „Pilne” w Moim dniu
+# i na karcie leada — z liczbą prób i godziną ostatniej. Liczy się też w raporcie dnia jako nieudany telefon.
+NO_ANSWER_NOTE = "📵 Zadzwoniłem — nie odebrał"
+
+
+def no_answer_info(lead_id):
+    """Nieodebrane telefony leada: {"n": ile, "at": "14:05" / "12.12 14:05", "who": kto} (n=0 — nie było)."""
+    try:
+        q = Activity.query.filter(Activity.lead_id == lead_id, Activity.done.is_(True), Activity.notes.like("📵%"))
+        n = q.count()
+        if not n:
+            return {"n": 0}
+        last = q.order_by(Activity.done_at.desc(), Activity.id.desc()).first()
+        when = to_local(last.done_at or last.created_at)
+        today = to_local(datetime.utcnow()).date()
+        return {"n": n, "at": f"{when:%H:%M}" if when.date() == today else f"{when:%d.%m %H:%M}",
+                "who": USERS_BY_ID.get(last.assigned_to, {}).get("name", "")}
+    except Exception:
+        db.session.rollback()
+        return {"n": 0}
+
+
+def no_answer_label(info):
+    if not info.get("n"):
+        return ""
+    return (f"📵 Nie odebrał{' ×' + str(info['n']) if info['n'] > 1 else ''} · {info['at']}"
+            + (f" · {info['who']}" if info.get("who") else "") + " — zadzwoń jeszcze raz")
+
+
+def lead_no_answer(lead, user_id):
+    """Zapisuje nieodebrany telefon (wynik „nie_odebral”) — bez zadania, bez maila; lead zostaje nieobsłużony."""
+    n = no_answer_info(lead.id).get("n", 0) + 1
+    db.session.add(Activity(lead_id=lead.id, kind="call", done=True, done_at=datetime.utcnow(), outcome="nie_odebral",
+                            assigned_to=user_id, created_by=user_id,
+                            notes=f"{NO_ANSWER_NOTE} ({n}. próba) — lead czeka dalej na telefon"))
+    return n
+
+
+@app.route("/crm/leads/<int:lead_id>/nie-odebral", methods=["POST"])
+def crm_lead_no_answer(lead_id):
+    lead = db.session.get(Lead, lead_id) or abort(404)
+    lead_no_answer(lead, get_current_user(request)["id"])
+    db.session.commit()
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify({"ok": True, "label": no_answer_label(no_answer_info(lead.id))})
+    return redirect(request.referrer or url_for("crm_lead_detail", lead_id=lead.id))
+
+
+app.jinja_env.globals.update(no_answer_info=no_answer_info, no_answer_label=no_answer_label)
 app.jinja_env.globals.update(lead_needs_next_step=lead_needs_next_step, auto_tasks_on=auto_tasks_on,
                              lead_needs_first_call=lead_needs_first_call, first_call_leads=first_call_leads)

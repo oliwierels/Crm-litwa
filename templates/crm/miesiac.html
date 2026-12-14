@@ -1,0 +1,118 @@
+{% extends "crm/base.html" %}
+{% block title %}Dashboard – {{ crm_brand }}{% endblock %}
+{% block page_title %}📊 Dashboard miesiąca{% endblock %}
+
+{% block extra_head %}
+<style>
+.dm-wrap { max-width: 1100px; }
+.dm-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+.dm-nav h2 { font-size: 22px; margin: 0; min-width: 210px; text-align: center; }
+.dm-nav select { width: auto; }
+.dm-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+@media (max-width: 900px) { .dm-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dm-tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+.dm-tile .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 650; }
+.dm-tile .v { font-size: 34px; font-weight: 800; line-height: 1.15; margin: 4px 0 2px; }
+.dm-tile .s { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.dm-tile.won .v { color: var(--green); }
+.dm-tile.lost .v { color: var(--muted); }
+.dm-up { color: var(--green); } .dm-down { color: var(--red); }
+.dm-box { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 16px 10px; margin-bottom: 16px; overflow-x: auto; }
+.dm-box h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 6px; }
+.dm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.dm-table th { text-align: right; font-size: 11.5px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dm-table th:first-child, .dm-table td:first-child { text-align: left; }
+.dm-table td { text-align: right; padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.dm-table tr.sub td { color: var(--muted); font-size: 12.5px; }
+.dm-table tr.sub td:first-child { padding-left: 26px; }
+.dm-table tr.sum td { font-weight: 700; border-bottom: 0; }
+.dm-table tr.sel td { background: var(--accent-soft); }
+.dm-table a { color: inherit; text-decoration: none; }
+.dm-table a:hover { color: var(--accent); }
+.dm-bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--accent); vertical-align: middle; margin-right: 6px; opacity: .55; }
+.dm-note { font-size: 12px; color: var(--muted); line-height: 1.6; }
+</style>
+{% endblock %}
+
+{% macro pct(v) %}{{ '—' if v is none else v ~ '%' }}{% endmacro %}
+{% macro delta(now, before) %}{% if before is not none %}{% set d = now - before %}<span class="{{ 'dm-up' if d > 0 else ('dm-down' if d < 0 else '') }}">{{ '+' if d > 0 }}{{ d }}</span>{% endif %}{% endmacro %}
+
+{% block content %}
+<div class="dm-wrap">
+<div class="dm-nav">
+  {% if prev %}<a class="btn btn-secondary btn-sm" href="{{ url_for('crm_month_dashboard', m=prev.key) }}">‹ {{ prev.label }}</a>{% endif %}
+  <h2>{{ s.label }}{% if s.current %} <span style="font-size:13px;color:var(--muted);font-weight:500">(trwa)</span>{% endif %}</h2>
+  {% if nxt %}<a class="btn btn-secondary btn-sm" href="{{ url_for('crm_month_dashboard', m=nxt.key) }}">{{ nxt.label }} ›</a>{% endif %}
+  <select aria-label="Wybierz miesiąc" onchange="location.href='{{ url_for('crm_month_dashboard') }}?m=' + this.value" style="margin-left:auto">
+    {% for r in rows %}<option value="{{ r.key }}" {{ 'selected' if r.key == s.key }}>{{ r.label }}</option>{% endfor %}
+  </select>
+</div>
+
+<div class="dm-tiles">
+  <div class="dm-tile">
+    <div class="k">Wpadło leadów</div>
+    <div class="v">{{ s.in }}</div>
+    <div class="s">✦ z poczty {{ s.mail_total }} · ClickUp {{ s.in_by.clickup }}{% if s.in_by.inne %} · inne {{ s.in_by.inne }}{% endif %}
+      {% if prev %}<br>vs {{ prev.label|lower }}: {{ prev.in }} ({{ delta(s.in, prev.in) }}){% endif %}</div>
+  </div>
+  <div class="dm-tile won">
+    <div class="k">Zamknięte — wygrane</div>
+    <div class="v">{{ s.won }}</div>
+    <div class="s">{% if s.won_value %}{{ s.won_value|money_parts|join(' + ') }}{% else %}&nbsp;{% endif %}
+      {% if prev %}<br>vs {{ prev.label|lower }}: {{ prev.won }} ({{ delta(s.won, prev.won) }}){% endif %}</div>
+  </div>
+  <div class="dm-tile">
+    <div class="k">Skuteczność</div>
+    <div class="v">{{ pct(s.rate) }}</div>
+    <div class="s">{{ s.won }} {{ 'wygrana' if s.won == 1 else 'wygranych' }} na {{ s.in }} {{ 'lead' if s.in == 1 else 'leadów' }}
+      {% if avg_rate is not none %}<br>średnio z {{ avg_months }} poprz. mies.: {{ avg_rate }}%{% endif %}</div>
+  </div>
+  <div class="dm-tile lost">
+    <div class="k">Stracone</div>
+    <div class="v">{{ s.lost }}</div>
+    <div class="s">{% if prev %}vs {{ prev.label|lower }}: {{ prev.lost }}{% else %}&nbsp;{% endif %}</div>
+  </div>
+</div>
+
+<div class="dm-box">
+  <h3>Skąd wpadły leady — {{ s.label|lower }}</h3>
+  <table class="dm-table">
+    <tr><th>Źródło</th><th>Wpadło</th><th title="Leady z tego źródła wygrane w tym miesiącu (niezależnie od tego, kiedy wpadły)">Wygrane w miesiącu</th>
+      <th title="Ile leadów, które wpadły w tym miesiącu, jest już wygranych">Z nich już wygrane</th></tr>
+    <tr><td><b>✦ Z poczty</b></td><td><b>{{ s.mail_total }}</b></td><td><b>{{ s.won_by.form + s.won_by.mail }}</b></td>
+      <td><b>{{ s.cohort_by.form + s.cohort_by.mail }}</b>{% if s.mail_total %} ({{ pct(((100 * (s.cohort_by.form + s.cohort_by.mail) / s.mail_total))|round|int) }}){% endif %}</td></tr>
+    {% for k, label in kinds if k in ('form', 'mail') %}
+    <tr class="sub"><td>{{ label }}</td><td>{{ s.in_by[k] }}</td><td>{{ s.won_by[k] }}</td>
+      <td>{{ s.cohort_by[k] }}{% if s.in_by[k] %} ({{ pct(((100 * s.cohort_by[k] / s.in_by[k]))|round|int) }}){% endif %}</td></tr>
+    {% endfor %}
+    {% for k, label in kinds if k not in ('form', 'mail') %}
+    <tr><td>{{ label }}</td><td>{{ s.in_by[k] }}</td><td>{{ s.won_by[k] }}</td>
+      <td>{{ s.cohort_by[k] }}{% if s.in_by[k] %} ({{ pct(((100 * s.cohort_by[k] / s.in_by[k]))|round|int) }}){% endif %}</td></tr>
+    {% endfor %}
+    <tr class="sum"><td>Razem</td><td>{{ s.in }}</td><td>{{ s.won }}</td><td>{{ s.cohort_won }}{% if s.in %} ({{ pct(s.cohort_rate) }}){% endif %}</td></tr>
+  </table>
+</div>
+
+<div class="dm-box">
+  <h3>Wszystkie miesiące</h3>
+  <table class="dm-table">
+    <tr><th>Miesiąc</th><th>Wpadło</th><th>✦ Z poczty</th><th>ClickUp</th><th>Inne</th><th>Wygrane</th><th>Stracone</th><th>Skuteczność</th></tr>
+    {% for r in rows %}
+    <tr class="{{ 'sel' if r.key == s.key }}">
+      <td><a href="{{ url_for('crm_month_dashboard', m=r.key) }}">{{ r.label }}{{ ' (trwa)' if r.current }}</a></td>
+      <td><span class="dm-bar" style="width:{{ (60 * r.in / top)|round|int }}px"></span>{{ r.in }}</td>
+      <td>{{ r.mail_total }}</td><td>{{ r.in_by.clickup }}</td><td>{{ r.in_by.inne }}</td>
+      <td style="color:var(--green);font-weight:700">{{ r.won }}</td><td>{{ r.lost }}</td><td>{{ pct(r.rate) }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="dm-note">
+  <b>Wpadło</b> — leady dodane w danym miesiącu (bez poczekalni ClickUp i kopii z drugiego CRM). <b>Wygrane / stracone</b> —
+  leady zamknięte w tym miesiącu, liczone jak w Statystykach (wg obecnego etapu i daty zamknięcia). <b>Skuteczność</b> —
+  wygrane w miesiącu na leady, które w nim wpadły: gdy wygranych jest mało, widać, czy to mało leadów, czy gorsze zamykanie.
+  <b>Z nich już wygrane</b> — ile leadów z tego miesiąca jest dziś wygranych (rośnie z czasem).
+</div>
+</div>
+{% endblock %}
