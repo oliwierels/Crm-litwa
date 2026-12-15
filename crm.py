@@ -3637,6 +3637,30 @@ ASSISTANT_TOOLS = [
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
+        "name": "lead_source_audit",
+        "description": "Skąd są leady BEZ ŹRÓDŁA — przeszukuje wszystkie podpięte skrzynki (kontakt@, osobiste, litewskie; "
+                       "Odebrane i Wysłane, tylko odczyt) po adresie, domenie, telefonie, nazwie firmy i osobie, i mówi, kto "
+                       "napisał pierwszy: klient (mail / formularz) czy my (czyli klient przyszedł inaczej). "
+                       "action=start uruchamia skan w tle (kilka minut; opcjonalnie month RRRR-MM albo lead_ids); "
+                       "action=wyniki pokazuje wynik (filtr verdict, offset, limit); action=zapisz z lead_ids zapisuje "
+                       "źródło ustalone z poczty (tylko puste źródło, z notatką-dowodem w leadzie). Zapisuj dopiero po "
+                       "sprawdzeniu dowodu, zwłaszcza przy pewności „niska” (znalezione tylko po nazwie firmy/osobie).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start", "wyniki", "zapisz"]},
+                "month": {"type": "string", "description": "Tylko leady założone w tym miesiącu (RRRR-MM) — przy start"},
+                "lead_ids": {"type": "array", "items": {"type": "integer"},
+                             "description": "start: tylko te leady; zapisz: te leady (wymagane)"},
+                "verdict": {"type": "string", "description": "wyniki: tylko ten werdykt (mail, formularz, odpowiedz, "
+                                                             "my_pierwsi, pozniej, brak, brak_danych)"},
+                "offset": {"type": "integer"},
+                "limit": {"type": "integer", "description": "wyniki: ile naraz (domyślnie 30, najwyżej 60)"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
         "name": "closed_leads",
         "description": "Leady zamknięte (Wygrany/Stracony) w danym miesiącu — jak w tabeli 'Ostatnie 12 miesięcy' w Statystykach: "
                        "wg OBECNEGO etapu leada i daty, kiedy na niego trafił (lead wygrany, a potem oznaczony jako Stracony, "
@@ -4250,6 +4274,8 @@ def _assistant_execute(name, inp, user):
             "note": "wg obecnego etapu leada i daty, kiedy na niego trafił",
         }, ensure_ascii=False), None
 
+    if name == "lead_source_audit":  # parts/zrodla_poczta.py
+        return json.dumps(lead_source_audit_tool(inp, user), ensure_ascii=False, default=str), None
     if name == "offer_audit":
         try:
             last = json.loads(get_setting(OFFER_AUDIT_REPORT_KEY) or "{}")
@@ -9086,6 +9112,7 @@ _include("pracownicy_ai")
 _include("pracownicy_ai_zlecenia")
 _include("testy_produktow")
 _include("dashboard_miesiac")
+_include("zrodla_poczta")
 
 with app.app_context():
     db.create_all()
