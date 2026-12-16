@@ -115,9 +115,10 @@
   {% endif %}
   {% if s.no_source %}
   <details>
-    <summary>Leady bez źródła ({{ s.label|lower }}: {{ s.in_by.brak }}) — kliknij i wpisz źródło, a liczby same się poprawią</summary>
+    {% set checked = s.no_source|selectattr('id', 'in', audit)|list|length %}
+    <summary>Leady bez źródła ({{ s.label|lower }}: {{ s.in_by.brak }}) — kliknij i wpisz źródło, a liczby same się poprawią{% if checked %} · sprawdzone w poczcie: {{ checked }}{% if audit_when %} ({{ audit_when }}){% endif %}{% endif %}</summary>
     <div class="dm-nosrc">
-      {% for l in s.no_source %}<a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}">{{ l.company or ('Lead #' ~ l.id) }}</a>{% endfor %}
+      {% for l in s.no_source %}<a href="{{ url_for('crm_lead_detail', lead_id=l.id) }}">{{ l.company or ('Lead #' ~ l.id) }}{% if audit.get(l.id) %} <span class="dm-kind">· {{ audit_labels[audit[l.id]] }}</span>{% endif %}</a>{% endfor %}
       {% if s.in_by.brak > s.no_source|length %}<span class="dm-kind">i {{ s.in_by.brak - s.no_source|length }} więcej</span>{% endif %}
     </div>
   </details>

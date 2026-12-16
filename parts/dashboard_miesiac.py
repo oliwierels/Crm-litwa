@@ -54,6 +54,26 @@ def _dm_source_text(lead, kind):
     return {"ads": "(puste) + zadanie z ClickUp", "mail": "(puste) + mail z kontakt@"}.get(kind, "(puste)")
 
 
+DM_AUDIT_LABELS = {  # wynik sprawdzenia poczty przy leadach bez źródła (narzędzie lead_source_audit)
+    "mail": "✉️ w poczcie: pisał klient — zapisz źródło", "formularz": "✉️ w poczcie: formularz — zapisz źródło",
+    "odpowiedz": "✉️ w poczcie: klient pisał (nasz „Re:”) — zapisz źródło",
+    "my_pierwsi": "poczta: pierwszy pisaliśmy my", "odp_klienta": "poczta: pierwszy pisaliśmy my",
+    "pozniej": "poczta: mail dopiero po założeniu", "brak": "poczta: nic nie ma", "brak_danych": "brak maila i telefonu",
+}
+
+
+def _dm_audit():
+    """{id leada: werdykt} z ostatniego sprawdzenia poczty i kiedy skończone (albo pusto)."""
+    data = _setting_json(globals().get("LS_KEY", "lead_source_audit"), {})
+    if not isinstance(data, dict):
+        return {}, None
+    res = {}
+    for k, v in (data.get("wyniki") or {}).items():
+        if str(k).isdigit() and isinstance(v, dict) and v.get("werdykt") in DM_AUDIT_LABELS:
+            res[int(k)] = v["werdykt"]
+    return res, data.get("skonczone")
+
+
 def _dm_inbox_lead_ids():
     """Leady założone automatem z maila na kontakt@ — twardy ślad, że przyszły pocztą."""
     try:
@@ -152,7 +172,8 @@ def crm_month_dashboard():
     before = [stats[k] for k in keys[max(0, i - DM_AVG_MONTHS):i] if stats[k]["in"]]
     avg_rate = _dm_pct(sum(r["won"] for r in before), sum(r["in"] for r in before)) if before else None
     rows = [stats[k] for k in reversed(keys)]  # archiwum: najnowszy na górze
+    audit, audit_when = _dm_audit()
     top = max([r["in"] for r in rows] + [1])
     return render_template("crm/miesiac.html", s=stats[sel], prev=prev, nxt=nxt, avg_rate=avg_rate,
                            avg_months=len(before), rows=rows, top=top, kinds=DM_KINDS, kind_labels=dict(DM_KINDS),
-                           mail_kinds=DM_MAIL_KINDS)
+                           mail_kinds=DM_MAIL_KINDS, audit=audit, audit_when=audit_when, audit_labels=DM_AUDIT_LABELS)

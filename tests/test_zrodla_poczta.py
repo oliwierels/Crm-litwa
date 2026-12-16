@@ -57,6 +57,7 @@ def test_audit_verdicts(app, monkeypatch):
     h = mk("Kwiaciarnia Słoneczna", t0)
     i = mk("Przekazany Wewnętrznie", t0, contact_email="fw@fw.pl")
     ready = mk("Ma Źródło", t0, source="Polecenie", contact_email="ma@zrodlo.pl")
+    j = mk("Odpisał Na Ofertę", t0, contact_email="re@re.pl")
     fake = {
         a.id: [hit(a, t0 - timedelta(days=1)), hit(a, t0, folder="sent", frm="Bartek <b@33bots.pl>")],
         b.id: [hit(b, t0 + timedelta(hours=1), frm="Formspree <noreply@formspree.io>", co="adres: ola@gmail.com")],
@@ -64,6 +65,7 @@ def test_audit_verdicts(app, monkeypatch):
                    co="telefon: 600100200"), hit(c, t0 + timedelta(days=2), subject="Re: Oferta robota")],
         d.id: [hit(d, t0, folder="sent", frm="Bartek <b@33bots.pl>", subject="Re: wynajem robota")],
         e.id: [hit(e, t0 + timedelta(days=10))],
+        j.id: [hit(j, t0 - timedelta(days=3), subject="Re: Oferta wynajmu robota")],
         h.id: [hit(h, t0, sila="slaby", co="firma: Kwiaciarnia Słoneczna")],
         i.id: [hit(i, t0 - timedelta(days=2), frm="Kontakt <kontakt@33bots.pl>"),
                hit(i, t0 - timedelta(days=1), frm="Team DE <info@33bots.de>"), hit(i, t0 + timedelta(days=1))],
@@ -72,18 +74,18 @@ def test_audit_verdicts(app, monkeypatch):
     data = crm.run_lead_source_audit(boxes=[{"login": "kontakt@33bots.pl"}])
     res = data["wyniki"]
     assert str(ready.id) not in res, "lead z wpisanym źródłem nie jest sprawdzany"
-    v = {k: res[str(l.id)]["werdykt"] for k, l in dict(a=a, b=b, c=c, d=d, e=e, f=f, g=g, h=h, i=i).items()}
+    v = {k: res[str(l.id)]["werdykt"] for k, l in dict(a=a, b=b, c=c, d=d, e=e, f=f, g=g, h=h, i=i, j=j).items()}
     assert v == {"a": "mail", "b": "formularz", "c": "my_pierwsi", "d": "odpowiedz", "e": "pozniej", "f": "brak",
-                 "g": "brak_danych", "h": "mail", "i": "mail"}
+                 "g": "brak_danych", "h": "mail", "i": "mail", "j": "odp_klienta"}
     assert res[str(h.id)]["pewnosc"] == "niska" and res[str(a.id)]["pewnosc"] == "wysoka"
     assert res[str(i.id)]["dowod"]["od"] == "Klient <jan@firma.pl>", "przekazanie z naszej domeny się nie liczy"
     assert res[str(a.id)]["dowod"]["skrzynka"] == "kontakt@33bots.pl"
 
     # zapis: tylko wskazane, tylko puste źródło, tylko mail / formularz / odpowiedź — z notatką-dowodem
     crm._ls_save(data)
-    out = crm.apply_lead_source_audit([a.id, b.id, c.id, d.id, ready.id, 999999])
+    out = crm.apply_lead_source_audit([a.id, b.id, c.id, d.id, j.id, ready.id, 999999])
     assert {s["id"] for s in out["zapisane"]} == {a.id, b.id, d.id}
-    assert {s["id"] for s in out["pominiete"]} == {c.id, ready.id, 999999}
+    assert {s["id"] for s in out["pominiete"]} == {c.id, j.id, ready.id, 999999}, "odpowiedź klienta na naszą ofertę to nie źródło"
     crm.db.session.expire_all()
     assert crm.db.session.get(crm.Lead, a.id).source == "Mail kontakt@33bots.pl"
     assert crm.db.session.get(crm.Lead, b.id).source.startswith("Formularz")
@@ -120,6 +122,19 @@ def test_audit_tool_actions(app, monkeypatch):
     saved = crm.lead_source_audit_tool({"action": "zapisz", "lead_ids": [lead.id]}, crm.USERS[0])
     assert saved["zapisane"][0]["zrodlo"] == "Mail kontakt@33bots.pl"
     assert any(t["name"] == "lead_source_audit" for t in crm._mcp_tools_payload())
+
+
+def test_dashboard_shows_mail_check_for_leads_without_source(app):
+    now = datetime.utcnow()
+    first = datetime(crm.to_local(now).year, crm.to_local(now).month, 1, 12)
+    lead = mk("Sprawdzony Bez Maila", first)
+    crm._ls_save({"stan": "gotowe", "skonczone": "2026-12-16 01:15",
+                  "wyniki": {str(lead.id): {"werdykt": "my_pierwsi", "id": lead.id}, "x": {"werdykt": "?"}}})
+    html = crm.app.test_client().get("/crm/miesiac").get_data(as_text=True)
+    assert "Sprawdzony Bez Maila" in html and "poczta: pierwszy pisaliśmy my" in html
+    assert "sprawdzone w poczcie:" in html and "2026-12-16 01:15" in html
+    crm._ls_save({"stan": "blad"})
+    assert crm.app.test_client().get("/crm/miesiac").status_code == 200, "bez wyników skanu strona działa jak dawniej"
 
 
 class FakeIMAP:

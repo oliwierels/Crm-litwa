@@ -8,7 +8,8 @@
 # do sprawdzenia przez człowieka). Liczy się NAJWCZEŚNIEJSZY mail wokół założenia leada:
 # - pierwszy przyszedł od klienta (albo z Formspree) najpóźniej 3 dni po założeniu → lead z poczty / formularza,
 # - pierwszy wysłaliśmy my, i to nie jako „Re:” → klient przyszedł inaczej (telefon, polecenie…),
-# - pierwszy nasz mail to odpowiedź „Re:” → klient pisał, tylko jego maila nie ma w podpiętych skrzynkach.
+# - pierwszy nasz mail to odpowiedź „Re:” → klient pisał, tylko jego maila nie ma w podpiętych skrzynkach,
+# - pierwszy znaleziony mail klienta to „Re:” na nasz mail → pisaliśmy pierwsi (to nie jest jego zapytanie).
 # Skan trwa kilka minut, więc idzie w tle (CRM ma jeden proces z limitem czasu na zapytanie); wynik leży w
 # ustawieniach. Zapis źródła — tylko na wyraźne polecenie (apply), tylko gdy źródło jest puste, z notatką-dowodem.
 
@@ -27,6 +28,7 @@ LS_VERDICTS = {
     "formularz": "pierwszy przyszedł formularz ze strony",
     "odpowiedz": "pierwszy nasz mail to odpowiedź „Re:” — klient pisał, jego maila nie ma w skrzynkach",
     "my_pierwsi": "pierwszy mail wysłaliśmy my — klient przyszedł inaczej (telefon, polecenie…)",
+    "odp_klienta": "pierwszy znaleziony mail klienta to odpowiedź „Re:” na nasz mail — pisaliśmy pierwsi",
     "pozniej": "mail od klienta przyszedł dopiero po założeniu leada — nie jest źródłem",
     "brak": "nic w poczcie",
     "brak_danych": "brak maila, telefonu i nazwy, po której da się szukać",
@@ -188,7 +190,10 @@ def _ls_verdict(job, hits):
     created = job["created"]
     if first["kierunek"] == "od_klienta":
         late = created and first["date"] > created + timedelta(days=LS_LATE_DAYS)
-        verdict = "pozniej" if late else ("formularz" if first["formspree"] else "mail")
+        if _LS_REPLY.match(first["subject"] or "") and not first["formspree"]:
+            verdict = "odp_klienta"  # klient odpisuje na nasz mail, którego nie znaleźliśmy — to nie jego pierwszy krok
+        else:
+            verdict = "pozniej" if late else ("formularz" if first["formspree"] else "mail")
     else:
         verdict = "odpowiedz" if _LS_REPLY.match(first["subject"] or "") else "my_pierwsi"
     return {"werdykt": verdict, "pewnosc": "wysoka" if strong else "niska", "maili": len(rel),
