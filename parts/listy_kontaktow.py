@@ -387,15 +387,40 @@ def merge_contact_list_file(cl, filename, data):
     return counts
 
 
+LC_FIELD_MAX = 5000  # długość jednej wartości (np. długie „Notatki”) — nie przycinamy po cichu krótkich komórek
+
+
+def lc_fields_text(row):
+    """Wiersz do pola edycji: „Kolumna: wartość”, a dalsze linie wartości wcięte dwiema spacjami — tak, żeby po
+    zapisaniu wróciły do tej samej kolumny (także gdy jest w nich dwukropek albo pusta linia)."""
+    out = []
+    for k, v in (row or {}).items():
+        if v in (None, ""):
+            continue
+        first, *rest = str(v).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        out.append(f"{k}: {first}")
+        out.extend("  " + x for x in rest)
+    return "\n".join(out)
+
+
 def parse_fields_text(text):
-    """„Kolumna: wartość” — jedna na linię (pola własne osoby w CRM)."""
-    out = {}
-    for line in str(text or "").splitlines():
+    """„Kolumna: wartość” — jedna na linię (pola własne osoby w CRM). Linia wcięta albo bez dwukropka to dalszy ciąg
+    poprzedniej wartości (komórka z kilkoma liniami), więc nic z niej nie ginie."""
+    out, key = {}, None
+    for line in str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        indented = line[:1] in (" ", "\t")
+        if key is not None and (indented or ":" not in line):
+            out[key] = (out[key] + "\n" + (line[2:] if line.startswith("  ") else line.strip()))[:LC_FIELD_MAX]
+            continue
         if ":" in line:
             k, v = line.split(":", 1)
             if k.strip():
-                out[k.strip()[:80]] = v.strip()[:500]
-    return out
+                key = k.strip()[:200]
+                out[key] = v.strip()[:LC_FIELD_MAX]
+    return {k: v.strip() for k, v in out.items()}
+
+
+app.jinja_env.globals["lc_fields_text"] = lc_fields_text
 
 
 def contact_row_from_fields(fields):

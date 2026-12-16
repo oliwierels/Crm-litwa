@@ -1,6 +1,8 @@
 """Listy z Excela: wgrany plik → Claude pisze każdemu → sprawdzenie → wysyłka przyciskiem albo powolną kolejką →
 odpowiedź → lead. Ten sam plik w CRM PL i LT/DE (w LT/DE przez osobny adres /de)."""
+import html
 import io
+import re
 import json
 from datetime import datetime, timedelta, timezone
 
@@ -465,3 +467,22 @@ def test_connector_tools_grow_the_list(app, monkeypatch):
         err = crm.contact_list_upsert_tool({"list_name": "Bez rynku", "contacts": [{"company": "X"}]}, crm.USERS[0])
         assert "market" in err["error"]
     assert any(t["name"] == "contact_list_upsert" for t in crm._mcp_tools_payload())
+
+
+def test_edit_form_keeps_multiline_cells(app):
+    notes = "Pierwsza linia\nUwaga: z dwukropkiem\n\n- punkt po pustej linii\n" + "x" * 900
+    cl, _ = make_list("Wiele linii", rows=[["Firma", "E-Mail"], ["Multi GmbH", "multi@multiline-test.de"]])
+    ct = cl.contacts[0]
+    ct.data = json.dumps({"Firma": "Multi GmbH", "Notatki": notes, "Następny krok": "Telefon"}, ensure_ascii=False)
+    crm.db.session.commit()  # tak zapisuje formularz albo konektor (plik spłaszcza komórkę do jednej linii)
+    before = ct.row()
+    assert crm.parse_fields_text(crm.lc_fields_text(before)) == before
+    c = crm.app.test_client()
+    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    text = next(html.unescape(t) for t in re.findall(r'<textarea name="fields"[^>]*>(.*?)</textarea>', page, re.S)
+                if "Multi GmbH" in t)
+    assert "\n  Uwaga: z dwukropkiem" in text, "dalsze linie komórki są wcięte"
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "dane", "fields": text.replace("\n", "\r\n")})
+    crm.db.session.expire_all()
+    assert crm.db.session.get(crm.ListContact, ct.id).row() == before, "zapis formularza bez zmian nie gubi danych"
+    assert crm.parse_fields_text("Typ: A\ndalej bez dwukropka\nNowe: b") == {"Typ": "A\ndalej bez dwukropka", "Nowe": "b"}

@@ -210,15 +210,15 @@
     </div>
     <div>
       <div class="lc-hint" style="margin-bottom:4px">Dane (z pliku i dopisane w CRM)</div>
-      <div class="lc-row">{% for k, v in ct.row().items() if v %}<div><b>{{ k }}:</b> {{ cellval(v) }}</div>{% else %}<div>{{ ct.email }}</div>{% endfor %}</div>
+      <div class="lc-row">{% for k, v in ct.row().items() if v %}<div style="white-space:pre-line"><b>{{ k }}:</b> {{ cellval(v) }}</div>{% else %}<div>{{ ct.email }}</div>{% endfor %}</div>
       <details style="margin-top:6px">
         <summary class="lc-hint" style="cursor:pointer">✏️ Edytuj dane i zgodę</summary>
         <form method="post" action="{{ url_for('crm_contact_list_item', lid=cl.id, cid=ct.id) }}" style="margin-top:6px">
           <input type="hidden" name="f" value="{{ flt }}">
-          <textarea name="fields" style="min-height:140px;font-size:12px">{% for k, v in ct.row().items() if v %}{{ k }}: {{ v }}
-{% endfor %}</textarea>
+          <textarea name="fields" style="min-height:140px;font-size:12px">{{ lc_fields_text(ct.row()) }}</textarea>
           <input type="text" name="consent" value="{{ ct.consent or '' }}" placeholder="Zgoda na mail: kiedy, kto" style="margin-top:6px">
-          <div class="lc-hint">Jedno pole na linię: „Kolumna: wartość”. Możesz dopisywać nowe (np. „Następny krok: …”).</div>
+          <div class="lc-hint">Jedno pole na linię: „Kolumna: wartość”. Możesz dopisywać nowe (np. „Następny krok: …”). Linia
+            wcięta (albo bez dwukropka) to dalszy ciąg pola wyżej. Skasowana linia = skasowane pole.</div>
           <button class="btn btn-secondary btn-sm" name="action" value="dane" style="margin-top:6px">Zapisz dane</button>
         </form>
       </details>
