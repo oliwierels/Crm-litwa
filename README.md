@@ -145,7 +145,17 @@ Piszesz do ludzi z pliku (np. wystawcy targów) prosto z CRM, zamiast z Claude'a
 
 Maile idą ze skrzynki osoby w domenie rynku (`o.latek@33bots.de` itd.). Claude potrzebuje `ANTHROPIC_API_KEY`.
 
-**Lista rośnie** (panel „➕ Lista rośnie” na stronie listy):
+Każda lista ma dwie zakładki:
+
+- **📋 Arkusz** (otwiera się domyślnie) wygląda jak Excel: te same kolumny, w tej samej kolejności.
+  - Klikasz komórkę i wpisujesz; zapisuje się od razu (Enter — w dół, Tab — w prawo, Esc — cofnij).
+  - Status ma podpowiedzi jak lista rozwijana, a nad tabelą są filtry po statusach i szukanie.
+  - Pod tabelą: ➕ nowa firma i ➕ nowa kolumna. U góry: ⬇️ Pobierz Excel i ⬆️ Dograj nowszy Excel.
+  - Wpisanie „Nie kontaktować” w Statusie pomija firmę przy mailach; inny status ją przywraca.
+- **✉️ Maile**: Claude pisze maile, ty sprawdzasz i wysyłasz (opis wyżej). Trafiają tu firmy z adresem, a w DE także
+  z wpisaną zgodą.
+
+**Lista rośnie**:
 
 - **Uzupełnij z pliku**: wgrywasz nową wersję tego samego Excela.
   - Tę samą osobę CRM rozpoznaje po e-mailu, a bez e-maila po firmie.

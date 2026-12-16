@@ -29,6 +29,7 @@
     <div class="panel-header"><i class="bi bi-person-lines-fill"></i> Twoje listy {{ mkt.flag }}</div>
     <div class="panel-body">
       {% if lists %}
+      <div style="overflow-x:auto">
       <table class="lc-table">
         <tr><th>Lista</th><th>Osób</th><th>Do sprawdzenia</th><th>Wysłane</th><th>Odpisali</th><th>Kolejka</th></tr>
         {% for c in lists %}{% set s = stats[c.id] %}
@@ -43,6 +44,7 @@
         </tr>
         {% endfor %}
       </table>
+      </div>
       {% else %}
       <div class="lc-hint">Nie ma jeszcze żadnej listy. Wgraj plik obok — CRM sam znajdzie kolumny z e-mailem, osobą i firmą.</div>
       {% endif %}

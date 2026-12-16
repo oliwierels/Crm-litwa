@@ -50,11 +50,17 @@
 {% if msg %}<div class="lc-msg {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
 {% if sender_problem %}<div class="lc-msg err">⚠️ {{ sender_problem }}</div>{% endif %}
 {% if request.args.get('err') %}<div class="lc-msg err">Nie wysłano: {{ request.args.get('err') }}</div>{% endif %}
+{% set view = 'maile' %}
+{% include "crm/_lista_tabs.html" %}
+{% if not mail_ready and not (st.counts.szkic or st.counts.gotowy or st.counts.wyslany or st.counts.odpisal or st.counts.blad) %}
+<div class="lc-msg" style="border:1px solid var(--border);color:var(--muted)">Na razie nie ma do kogo pisać: żadna firma nie ma adresu e-mail{{ ' i wpisanej zgody na mail' if st.needs_consent }}.
+  Uzupełnij je w zakładce <a href="{{ url_for('crm_contact_list', lid=cl.id) }}">📋 Arkusz</a> — wtedy tutaj Claude napisze maile, a Ty je sprawdzisz i wyślesz.</div>
+{% endif %}
 {% if imported %}<div class="lc-msg ok">Wczytano: {{ imported.get('dodane', 0) }} osób{% if imported.get('pominiete') %}, pominięto {{ imported.pominiete }} (powód przy osobie){% endif %}{% if imported.get('powtorki') %}, powtórzone adresy w pliku: {{ imported.powtorki }}{% endif %}.</div>{% endif %}
 
 <div class="lc-stats">
   <div class="lc-stat"><b>{{ st.total - st.counts.pominiety }}</b><span>osób</span></div>
-  <div class="lc-stat"><b>{{ st.draftable }}</b><span>do napisania</span></div>
+  <div class="lc-stat"><b>{{ st.draftable }}</b><span>maili do napisania</span></div>
   {% if st.no_email %}<div class="lc-stat"><b style="color:var(--muted)">{{ st.no_email }}</b><span>bez e-maila</span></div>{% endif %}
   {% if st.needs_consent %}<div class="lc-stat"><b style="color:var(--accent)">{{ st.with_consent }}</b><span>ze zgodą na mail</span></div>{% endif %}
   <div class="lc-stat"><b style="color:var(--yellow)">{{ st.counts.szkic }}</b><span>do sprawdzenia</span></div>
@@ -118,49 +124,21 @@
   </div>
 </div>
 
-<div class="panel" style="margin-bottom:14px">
-  <div class="panel-body">
-    <details>
-      <summary class="lc-hint" style="cursor:pointer">➕ Lista rośnie: dograj nową wersję pliku albo dodaj firmę ręcznie</summary>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-top:10px">
-        <form method="post" enctype="multipart/form-data">
-          <div class="lc-hint" style="margin-bottom:6px"><b>Nowa wersja pliku</b> (.xlsx / CSV, np. pobrany z arkusza): nowe firmy dochodzą,
-            znane są aktualizowane (po e-mailu, a bez niego po nazwie firmy), nowe kolumny też. Nikt nie znika, stan z CRM zostaje.</div>
-          <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" required>
-          <div style="margin-top:8px"><button class="btn btn-secondary btn-sm" name="action" value="uzupelnij">📥 Dograj plik</button></div>
-        </form>
-        <form method="post">
-          <div class="lc-hint" style="margin-bottom:6px"><b>Jedna firma / osoba</b> (Claude w czacie z konektorem CRM może dopisywać sam: narzędzie <code>contact_list_upsert</code>)</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <input type="text" name="company" placeholder="Firma" style="flex:1;min-width:140px">
-            <input type="text" name="name" placeholder="Osoba" style="flex:1;min-width:140px">
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
-            <input type="email" name="email" placeholder="E-mail (jeśli jest)" style="flex:1;min-width:140px">
-            <input type="text" name="phone" placeholder="Telefon" style="flex:1;min-width:140px">
-          </div>
-          <textarea name="fields" style="min-height:64px;margin-top:6px" placeholder="Inne pola, jedno na linię, np.&#10;Typ: Messebau&#10;LinkedIn: https://…&#10;Następny krok: zaproszenie LinkedIn"></textarea>
-          <div style="margin-top:6px"><button class="btn btn-secondary btn-sm" name="action" value="dodaj">➕ Dodaj</button></div>
-        </form>
-      </div>
-    </details>
-  </div>
-</div>
-
 <form method="get" style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+  <input type="hidden" name="widok" value="maile">
   {% if flt %}<input type="hidden" name="f" value="{{ flt }}">{% endif %}
   <input type="search" name="q" value="{{ q }}" placeholder="Szukaj: firma, osoba, e-mail, miasto, dowolne pole…" style="max-width:420px">
   <button class="btn btn-secondary btn-sm">Szukaj</button>
-  {% if q %}<a class="lc-hint" href="{{ url_for('crm_contact_list', lid=cl.id, f=flt or None) }}">wyczyść</a>{% endif %}
+  {% if q %}<a class="lc-hint" href="{{ url_for('crm_contact_list', lid=cl.id, widok='maile', f=flt or None) }}">wyczyść</a>{% endif %}
 </form>
 <div class="lc-filters">
-  <a href="{{ url_for('crm_contact_list', lid=cl.id, q=q or None) }}" class="{{ 'on' if not flt }}">Wszyscy ({{ st.total }})</a>
+  <a href="{{ url_for('crm_contact_list', lid=cl.id, widok='maile', q=q or None) }}" class="{{ 'on' if not flt }}">Wszyscy ({{ st.total }})</a>
   {% for k, label in statuses.items() if st.counts[k] %}
-  <a href="{{ url_for('crm_contact_list', lid=cl.id, f=k, q=q or None) }}" class="{{ 'on' if flt == k }}">{{ label }} ({{ st.counts[k] }})</a>
+  <a href="{{ url_for('crm_contact_list', lid=cl.id, widok='maile', f=k, q=q or None) }}" class="{{ 'on' if flt == k }}">{{ label }} ({{ st.counts[k] }})</a>
   {% endfor %}
 </div>
 {% if found > contacts|length %}<div class="lc-hint" style="margin-bottom:8px">Pokazano {{ contacts|length }} z {{ found }} —
-  <a href="{{ url_for('crm_contact_list', lid=cl.id, f=flt or None, q=q or None, n=limit + 200) }}">pokaż więcej</a> albo zawęź wyszukiwaniem.</div>{% endif %}
+  <a href="{{ url_for('crm_contact_list', lid=cl.id, widok='maile', f=flt or None, q=q or None, n=limit + 200) }}">pokaż więcej</a> albo zawęź wyszukiwaniem.</div>{% endif %}
 
 {% for ct in contacts %}
 <details class="lc-item" id="k{{ ct.id }}" {{ 'open' if (loop.first and ct.status == 'szkic') or request.args.get('open') == ct.id|string }}>

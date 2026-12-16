@@ -26,7 +26,7 @@ LC_MAX_FILE = 8 * 1024 * 1024  # 8 MB
 LC_MAX_RATE = 20  # najwięcej maili na godzinę z jednej listy (jak Blitzkrieg)
 LC_DAILY_MAX = int(os.environ.get("LIST_DAILY_MAX", "60") or 60)  # najwięcej maili dziennie ze wszystkich list (domena!)
 LC_AI_MODEL = os.environ.get("LIST_AI_MODEL", "").strip() or OFFER_AI_MODEL
-LC_STATUSES = {"nowy": "do napisania", "szkic": "do sprawdzenia", "gotowy": "zatwierdzony", "wyslany": "wysłany",
+LC_STATUSES = {"nowy": "mail do napisania", "szkic": "do sprawdzenia", "gotowy": "zatwierdzony", "wyslany": "wysłany",
                "odpisal": "odpisał(a)", "blad": "błąd wysyłki", "pominiety": "pominięty", "wysylanie": "wysyłanie…"}
 LC_SENDABLE = ("szkic", "gotowy")  # przycisk „Wyślij” (kolejka bierze tylko „gotowy”)
 LC_STALE_MIN = 15  # „wysyłanie…” dłużej niż tyle minut = wysyłka przerwana (restart) — sprawdzamy Wysłane
@@ -280,8 +280,11 @@ _LC_LEGAL_TAIL = re.compile(r"(?i)[\s,]+(gmbh\s*&\s*co\.?\s*kg|gmbh|ag|kg|ug|e\.
 _LC_FIELDS = ("email", "name", "company", "phone", "city")
 
 
+_LC_STATUS_NOTE = ("status „", "w pliku: „")  # notatka pominięcia przez status (nowa i starsza)
+
+
 def _lc_status_skip(status):
-    return f"w pliku: „{status[:80]}”" if status and _LC_DO_NOT_CONTACT.search(status) else None
+    return f"status „{status[:80]}” — nie kontaktujemy" if status and _LC_DO_NOT_CONTACT.search(status) else None
 
 
 def upsert_list_contacts(cl, rows, header=None):
@@ -780,6 +783,148 @@ def contact_list_stats(cl):
             "with_consent": sum(1 for ct in cl.contacts if (ct.consent or "").strip())}
 
 
+# ---------- widok „Arkusz”: lista jak w Excelu, zmiana w komórce zapisuje się od razu ----------
+
+LC_SHEET_MAX = 1500  # tyle wierszy pokazuje arkusz naraz (więcej — wyszukiwanie albo pobranie do Excela)
+LC_STATUS_SUGGEST = ("Do sprawdzenia", "Do zadzwonienia", "Do napisania", "Zadzwoniono", "Zgoda na mail", "Oferta wysłana",
+                     "Rozmowa", "Partner", "Nie zainteresowany", "Nie kontaktować")
+_LC_TONES = (("red", re.compile(r"(?i)nie kontaktowa|nie zainteresowan|kein interesse|nicht kontakt|abgelehnt|do not contact|"
+                                r"wypisan|odrzuc")),
+             ("green", re.compile(r"(?i)partner|zgoda|wygran|umow|klient")),
+             ("blue", re.compile(r"(?i)rozmow|zadzwoniono|oferta|spotkan|odpisa|zaprosz")),
+             ("yellow", re.compile(r"(?i)^do |sprawdz|czeka")))
+_LC_FIELD_LEN = {"name": 200, "company": 200, "phone": 60, "city": 120}
+
+
+def lc_tone(value):
+    return next((tone for tone, rx in _LC_TONES if rx.search(value or "")), "")
+
+
+def lc_sheet_columns(cl):
+    """Kolumny arkusza: z pliku (w tej samej kolejności) + dopisane później. W DE zawsze jest gdzie wpisać e-mail i zgodę.
+    Zwraca (kolumny, {kolumna: rola}) — rola to e-mail, firma, osoba, telefon, miasto, zgoda albo status."""
+    cols = json.loads(cl.columns or "[]")
+    for ct in cl.contacts:
+        cols += [k for k in ct.row() if k not in cols]
+    roles = _lc_find_columns(cols, [])
+    extra = ([] if "email" in roles else ["E-mail"]) + ([] if "consent" in roles or not lc_needs_consent(cl) else ["Zgoda na mail"])
+    if extra:
+        cols += [c for c in extra if c not in cols]
+        roles = _lc_find_columns(cols, [])
+    return cols, {cols[i]: r for r, i in roles.items() if r not in ("first", "last")}
+
+
+def lc_cell_value(ct, col, role, row=None):
+    if role == "email":
+        return ct.email or ""
+    if role == "consent":
+        return ct.consent or ""
+    v = (ct.row() if row is None else row).get(col, "")
+    return "" if v is None else str(v)
+
+
+def lc_cell_html(value, role=None):
+    """Komórka do pokazania: link jako krótki przycisk, status jako kolorowa plakietka, reszta jako tekst."""
+    from markupsafe import Markup
+    v = str(value or "")
+    if not v:
+        return Markup("")
+    if role == "status":
+        return Markup('<span class="lc-chip t-{}">{}</span>').format(lc_tone(v), v)
+    if v.startswith(("http://", "https://")) and not re.search(r"\s", v.strip()):
+        host = re.sub(r"^https?://(www\.)?", "", v.strip()).split("/")[0]
+        return Markup('<a href="{}" target="_blank" rel="noopener" title="{}">{} ↗</a>').format(
+            v.strip(), v.strip(), "LinkedIn" if "linkedin." in host else host)
+    return Markup("{}").format(v)
+
+
+app.jinja_env.globals["lc_cell_html"] = lc_cell_html
+
+
+def lc_mail_icon(cl, ct):
+    """Mały znak przy wierszu: co z mailem do tej firmy (szczegóły w zakładce Maile)."""
+    if ct.status == "pominiety":
+        return "⛔", ct.note or "pominięty — nie piszemy"
+    if ct.status == "odpisal":
+        return "💬", "odpisał(a) na mail"
+    if ct.status in ("wyslany", "wysylanie"):
+        return "✉️", "mail wysłany"
+    if ct.status == "blad":
+        return "⚠️", ct.note or "błąd wysyłki"
+    if ct.status == "gotowy":
+        return "✅", "mail zatwierdzony — czeka na wysyłkę"
+    if ct.status == "szkic":
+        return "📝", "mail napisany — sprawdź w zakładce Maile"
+    if ct.email and not lc_consent_problem(cl, ct):
+        return "📨", "jest adres" + (" i zgoda" if lc_needs_consent(cl) else "") + " — mail można napisać w zakładce Maile"
+    return "", ""
+
+
+def lc_mail_ready(cl):
+    """Ile firm można już ruszyć mailem (adres, zgoda tam, gdzie trzeba, i nie pominięte)."""
+    return sum(1 for ct in cl.contacts if ct.email and ct.status in ("nowy", "szkic", "gotowy", "blad")
+               and not lc_consent_problem(cl, ct))
+
+
+def lc_suggestions(cols, role_of, rows):
+    """Podpowiedzi przy wpisywaniu (jak lista rozwijana w Excelu): kolumna statusu i kolumny z powtarzającymi się wartościami."""
+    out = {}
+    for c in cols:
+        vals = [r[c] for r in rows if r.get(c)]
+        distinct = list(dict.fromkeys(vals))
+        if role_of.get(c) == "status":
+            out[c] = list(dict.fromkeys(distinct + list(LC_STATUS_SUGGEST)))
+        elif distinct and len(distinct) <= 12 and len(distinct) < len(vals) and max(map(len, distinct)) <= 60:
+            out[c] = distinct
+    return out
+
+
+def lc_set_cell(cl, ct, col, value):
+    """Jedna komórka arkusza. E-mail, zgoda, firma, osoba, telefon, miasto i status trafiają też tam, gdzie CRM ich szuka
+    (wysyłka, zgoda w DE, „Nie kontaktować”). Zwraca opis błędu albo None. Niczego nie wysyła."""
+    if not col:
+        return "brak nazwy kolumny"
+    cols = json.loads(cl.columns or "[]")
+    if col not in cols:
+        cols.append(col)
+        cl.columns = json.dumps(cols, ensure_ascii=False)
+    role = lc_sheet_columns(cl)[1].get(col)
+    if role == "email":
+        new = _lc_email_in(value) if value else ""
+        if value and not new:
+            return "to nie wygląda na adres e-mail"
+        if new != (ct.email or ""):
+            if ct.status not in ("nowy", "szkic", "gotowy", "blad", "pominiety"):
+                return "do tej osoby mail już wyszedł — adresu nie zmieniamy (dopisz nowy wiersz)"
+            reason = lc_skip_reason(new, exclude_id=ct.id) if new else None
+            if reason:
+                return f"{new}: {reason}"
+            ct.email = new
+            if new and (ct.note or "").startswith("bez e-maila"):
+                ct.note = None
+            elif not new and ct.status == "nowy":
+                ct.note = "bez e-maila — dopisz adres, gdy go zdobędziesz"
+        value = new
+    elif role == "consent":
+        ct.consent = value[:200] or None
+    elif role in _LC_FIELD_LEN:
+        setattr(ct, role, value[:_LC_FIELD_LEN[role]])
+    elif role == "status":
+        skip = _lc_status_skip(value)
+        if skip and ct.status in ("nowy", "szkic", "gotowy", "blad"):
+            ct.status, ct.note = "pominiety", skip
+        elif not skip and ct.status == "pominiety" and (ct.note or "").startswith(_LC_STATUS_NOTE):
+            ct.status = "szkic" if (ct.body or "").strip() else "nowy"  # zatwierdzenie trzeba dać jeszcze raz
+            ct.note = None if ct.email else "bez e-maila — dopisz adres, gdy go zdobędziesz"
+    row = ct.row()
+    if value:
+        row[col] = value
+    else:
+        row.pop(col, None)
+    ct.data = json.dumps(row, ensure_ascii=False)
+    return None
+
+
 @app.route("/crm/listy", methods=["GET", "POST"])
 def crm_contact_lists():
     user = get_current_user(request)
@@ -813,6 +958,10 @@ def crm_contact_list(lid):
     user = get_current_user(request)
     msg = None
     if request.method == "POST":
+        view = request.form.get("widok") or request.args.get("widok") or "maile"
+    else:
+        view = request.args.get("widok") or "arkusz"
+    if request.method == "POST":
         action = request.form.get("action")
         if action == "pisz":
             if cl.id in _LC_DRAFTING:
@@ -822,7 +971,7 @@ def crm_contact_list(lid):
             else:
                 _LC_DRAFTING[cl.id] = {"done": 0, "total": 0, "error": None}  # zanim wątek ruszy — strona już wie
                 _start_job("Claude pisze maile z listy", draft_contact_list, cl.id)
-                return redirect(url_for("crm_contact_list", lid=cl.id))
+                return redirect(url_for("crm_contact_list", lid=cl.id, widok="maile"))
         elif action == "zatwierdz_wszystkie":
             n, no_consent = 0, 0
             for ct in cl.contacts:
@@ -843,11 +992,11 @@ def crm_contact_list(lid):
             else:
                 cl.status, cl.started_at = "trwa", cl.started_at or datetime.utcnow()
                 db.session.commit()
-                return redirect(url_for("crm_contact_list", lid=cl.id))
+                return redirect(url_for("crm_contact_list", lid=cl.id, widok="maile"))
         elif action == "pauza" and cl.status == "trwa":
             cl.status = "pauza"
             db.session.commit()
-            return redirect(url_for("crm_contact_list", lid=cl.id))
+            return redirect(url_for("crm_contact_list", lid=cl.id, widok="maile"))
         elif action == "ustawienia":
             try:
                 cl.rate_per_hour = max(1, min(LC_MAX_RATE, int(request.form.get("rate", cl.rate_per_hour))))
@@ -900,6 +1049,17 @@ def crm_contact_list(lid):
                 c = upsert_list_contacts(cl, [contact_row_from_fields(fields)], list(fields))
                 db.session.commit()
                 msg = ("ok", "Dodano do listy." if c["dodane"] or c["pominiete"] else "Ta firma / osoba już była — zaktualizowano dane.")
+        elif action == "kolumna":  # nowa kolumna w arkuszu (lista rośnie także w szerz)
+            name = " ".join(request.form.get("col", "").split())[:200]
+            cols = json.loads(cl.columns or "[]")
+            if not name:
+                msg = ("err", "Wpisz nazwę kolumny.")
+            elif name in lc_sheet_columns(cl)[0]:
+                msg = ("err", f"Kolumna „{name}” już jest.")
+            else:
+                cl.columns = json.dumps(cols + [name], ensure_ascii=False)
+                db.session.commit()
+                msg = ("ok", f"Dodano kolumnę „{name}” — kliknij komórkę, żeby coś wpisać.")
         elif action == "usun":
             if any(ct.status in ("wyslany", "odpisal", "blad") for ct in cl.contacts):
                 msg = ("err", "Z tej listy wyszły już maile — nie usuwamy jej, żeby nikt nie dostał drugiego maila.")
@@ -908,6 +1068,23 @@ def crm_contact_list(lid):
                 db.session.commit()
                 return redirect(url_for("crm_contact_lists"))
     st = contact_list_stats(cl)
+    imported = {k: request.args.get(k) for k in ("dodane", "pominiete", "powtorki")
+                if request.args.get(k) not in (None, "", "0")}
+    if view == "arkusz":
+        cols, role_of = lc_sheet_columns(cl)
+        rows = [(ct, {c: lc_cell_value(ct, c, role_of.get(c), r) for c in cols}) for ct, r in ((x, x.row()) for x in cl.contacts)]
+        status_col = next((c for c, r in role_of.items() if r == "status"), None)
+        status_counts = {}
+        for _, vals in rows:
+            if status_col and vals.get(status_col):
+                status_counts[vals[status_col]] = status_counts.get(vals[status_col], 0) + 1
+        sugg = lc_suggestions(cols, role_of, [v for _, v in rows])
+        return render_template("crm/lista_arkusz.html", cl=cl, st=st, cols=cols, role_of=role_of,
+                               rows=rows[:LC_SHEET_MAX], total=len(rows), status_col=status_col,
+                               status_counts=sorted(status_counts.items(), key=lambda kv: -kv[1]), sugg=sugg,
+                               icons={ct.id: lc_mail_icon(cl, ct) for ct, _ in rows[:LC_SHEET_MAX]},
+                               mail_ready=lc_mail_ready(cl), msg=msg, imported=imported,
+                               added=request.form.get("action") == "dodaj" and bool(msg) and msg[1].startswith("Dodano"))
     flt = request.args.get("f", "")
     q = " ".join(request.args.get("q", "").lower().split())
     contacts = [c for c in cl.contacts if (not flt or c.status == flt)
@@ -922,8 +1099,7 @@ def crm_contact_list(lid):
                            sender_problem=lc_sender_problem(cl),
                            statuses=LC_STATUSES, footer=M(cl.market).get("campaign_footer", "").strip(),
                            users=USERS, ai_ready=bool(_ai_client()), daily_all=LC_DAILY_MAX, max_rate=LC_MAX_RATE,
-                           imported={k: request.args.get(k) for k in ("dodane", "pominiete", "powtorki")
-                                     if request.args.get(k) not in (None, "", "0")})
+                           imported=imported, mail_ready=lc_mail_ready(cl))
 
 
 @app.route("/crm/listy/<int:lid>/k/<int:cid>", methods=["POST"])
@@ -934,7 +1110,7 @@ def crm_contact_list_item(lid, cid):
         abort(404)
     user = get_current_user(request)
     action = request.form.get("action")
-    back = url_for("crm_contact_list", lid=cl.id, f=request.form.get("f") or None) + f"#k{ct.id}"
+    back = url_for("crm_contact_list", lid=cl.id, widok="maile", f=request.form.get("f") or None) + f"#k{ct.id}"
     if action in ("zapisz", "zatwierdz", "wyslij") and ct.status in ("nowy", "szkic", "gotowy", "blad"):
         if "consent" in request.form:
             ct.consent = request.form.get("consent", "").strip()[:200] or None
@@ -990,6 +1166,59 @@ def crm_contact_list_item(lid, cid):
         lead = lead_from_contact(cl, ct, user["id"])
         return redirect(url_for("crm_lead_detail", lead_id=lead.id))
     return redirect(back)
+
+
+@app.route("/crm/listy/<int:lid>/k/<int:cid>/pole", methods=["POST"])
+def crm_contact_list_cell(lid, cid):
+    """Zapis jednej komórki arkusza (klik w komórkę → wpisujesz → zapisane). Odpowiada JSON-em dla strony."""
+    cl = _lc_get(lid)
+    ct = db.session.get(ListContact, cid)
+    if ct is None or ct.list_id != cl.id:
+        abort(404)
+    col = " ".join((request.form.get("col") or "").split())[:200]
+    value = (request.form.get("value") or "").replace("\r\n", "\n").strip()[:LC_FIELD_MAX]
+    err = lc_set_cell(cl, ct, col, value)
+    if err:
+        db.session.rollback()
+        return jsonify({"ok": False, "error": err}), 400
+    db.session.commit()
+    role = lc_sheet_columns(cl)[1].get(col)
+    shown = lc_cell_value(ct, col, role)
+    icon, title = lc_mail_icon(cl, ct)
+    return jsonify({"ok": True, "value": shown, "html": str(lc_cell_html(shown, role)), "icon": icon,
+                    "icon_title": title, "skipped": ct.status == "pominiety", "mail_ready": lc_mail_ready(cl)})
+
+
+@app.route("/crm/listy/<int:lid>/xlsx")
+def crm_contact_list_xlsx(lid):
+    """Lista z powrotem do Excela — te same kolumny, co w arkuszu (można potem dograć poprawiony plik)."""
+    import openpyxl
+    from flask import send_file
+    from openpyxl.styles import Font
+    cl = _lc_get(lid)
+    cols, role_of = lc_sheet_columns(cl)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = (re.sub(r"[\[\]:*?/\\]", " ", cl.name or "").strip() or "Lista")[:31]
+    ws.append(cols)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for ct in cl.contacts:
+        r = ct.row()
+        ws.append([lc_cell_value(ct, c, role_of.get(c), r) for c in cols])
+        for cell in ws[ws.max_row]:
+            if isinstance(cell.value, str) and cell.value.startswith("="):
+                cell.data_type = "s"  # tekst z pliku, nie formuła
+    ws.freeze_panes = "B2"
+    for i, c in enumerate(cols, 1):
+        longest = max([len(c)] + [len(str(ws.cell(r, i).value or "")) for r in range(2, min(ws.max_row, 300) + 1)])
+        ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = min(60, max(10, longest + 2))
+    buf = _lc_io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    name = re.sub(r"[^\w\- ]+", "", cl.name or "lista", flags=re.UNICODE).strip() or "lista"
+    return send_file(buf, as_attachment=True, download_name=f"{name}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 # ---------- konektor MCP: lista rośnie także z czatu z Claude'em ----------

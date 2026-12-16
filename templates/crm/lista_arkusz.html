@@ -1,0 +1,236 @@
+{% extends "crm/base.html" %}
+{% block title %}{{ cl.name }} – Listy z Excela{% endblock %}
+{% block page_title %}📇 {{ cl.name }}{% endblock %}
+{% block topbar_actions %}
+<a href="{{ url_for('crm_contact_lists') }}" class="btn btn-secondary btn-sm">← Listy</a>
+{% endblock %}
+
+{% block extra_head %}
+<style>
+.lc-msg { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; margin-bottom: 12px; }
+.lc-msg.ok { background: #22c55e18; border: 1px solid #22c55e66; color: var(--green); }
+.lc-msg.err { background: #ef444418; border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); color: var(--red); }
+.lc-hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.lc-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.lc-tools .grow { flex: 1 1 260px; max-width: 420px; }
+.lc-tools .right { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.lc-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.lc-chips button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
+.lc-chips button.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.lc-sheet-wrap { overflow: auto; max-height: calc(100vh - 250px); min-height: 220px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.lc-sheet { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 13px; }
+.lc-sheet th { position: sticky; top: 0; z-index: 2; background: var(--panel2); text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted);
+  padding: 8px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); white-space: nowrap; }
+.lc-sheet td { padding: 7px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); max-width: 260px; min-width: 70px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; cursor: text; background: var(--panel); }
+.lc-sheet td[data-col]:hover, .lc-sheet td[data-col]:focus { background: var(--panel2); outline: none; }
+.lc-sheet td[data-col]:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+.lc-sheet .ic { width: 34px; min-width: 34px; max-width: 34px; text-align: center; padding: 6px 4px; cursor: default; position: sticky; left: 0; z-index: 1; }
+.lc-sheet th.ic { z-index: 3; }
+.lc-sheet .c1 { position: sticky; left: 34px; z-index: 1; font-weight: 600; box-shadow: 1px 0 0 var(--border); }
+.lc-sheet th.c1 { z-index: 3; }
+.lc-sheet .ic a { text-decoration: none; }
+.lc-sheet tr.skip td { opacity: .55; }
+.lc-sheet tr.skip td.c1 { text-decoration: line-through; }
+.lc-sheet td.saved { animation: lcSaved 1.2s ease; }
+@keyframes lcSaved { from { background: #22c55e44; } to { background: var(--panel); } }
+.lc-sheet td a { color: var(--accent); text-decoration: none; }
+.lc-sheet td a:hover { text-decoration: underline; }
+.lc-chip { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
+.lc-chip.t-red { background: #ef444422; border-color: transparent; color: var(--red); }
+.lc-chip.t-green { background: #22c55e22; border-color: transparent; color: var(--green); }
+.lc-chip.t-blue { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: transparent; color: var(--accent); }
+.lc-chip.t-yellow { background: color-mix(in srgb, var(--yellow) 18%, transparent); border-color: transparent; color: var(--yellow); }
+.lc-below { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.lc-below form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; max-width: 100%; }
+.lc-below input[type=text] { width: 280px; max-width: 100%; flex: 1 1 180px; }
+.lc-editor { position: fixed; z-index: 1000; background: var(--panel); border: 2px solid var(--accent); border-radius: 6px; box-shadow: 0 8px 28px rgba(0,0,0,.35); padding: 6px; }
+.lc-editor input, .lc-editor textarea { width: 100%; font-size: 13px; margin: 0; }
+.lc-editor textarea { min-height: 84px; resize: vertical; line-height: 1.45; }
+.lc-editor .lc-hint { font-size: 11px; margin-top: 4px; }
+.lc-toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 1001; padding: 9px 14px; border-radius: 8px; font-size: 13px;
+  background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 20px rgba(0,0,0,.3); max-width: min(560px, 92vw); }
+.lc-toast.bad { border-color: var(--red); color: var(--red); }
+</style>
+{% endblock %}
+
+{% block content %}
+{% set view = 'arkusz' %}
+{% if msg %}<div class="lc-msg {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
+{% if imported %}<div class="lc-msg ok">Wczytano: {{ imported.get('dodane', 0) }} firm / osób{% if imported.get('pominiete') %}, pominięto {{ imported.pominiete }} (⛔ przy wierszu — najedź, żeby zobaczyć powód){% endif %}{% if imported.get('powtorki') %}, powtórzone adresy w pliku: {{ imported.powtorki }}{% endif %}.</div>{% endif %}
+
+{% include "crm/_lista_tabs.html" %}
+
+<div class="lc-tools">
+  <input type="search" id="lcSearch" class="grow" placeholder="🔍 Szukaj w liście: firma, osoba, miasto, notatka…" autocomplete="off">
+  <span class="lc-hint" id="lcShown"></span>
+  <div class="right">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_contact_list_xlsx', lid=cl.id) }}" title="Cała lista jako plik .xlsx — te same kolumny">⬇️ Pobierz Excel</a>
+    <form method="post" enctype="multipart/form-data" id="lcMergeForm" style="display:inline">
+      <input type="hidden" name="widok" value="arkusz"><input type="hidden" name="action" value="uzupelnij">
+      <label class="btn btn-secondary btn-sm" style="margin:0" title="Nowsza wersja tego samego Excela: nowe firmy i kolumny dochodzą, znane są uzupełniane. Nikt nie znika.">⬆️ Dograj nowszy Excel
+        <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" hidden onchange="this.form.submit()"></label>
+    </form>
+  </div>
+</div>
+
+{% if status_counts %}
+<div class="lc-chips" id="lcChips">
+  <button type="button" class="on" data-s="">Wszystkie ({{ total }})</button>
+  {% for val, n in status_counts %}<button type="button" data-s="{{ val }}">{{ val }} ({{ n }})</button>{% endfor %}
+</div>
+{% endif %}
+
+<div class="lc-hint" style="margin-bottom:8px">Kliknij komórkę i wpisz — zapisuje się od razu (<b>Enter</b> zapisuje i schodzi niżej, <b>Tab</b> w prawo, <b>Esc</b> cofa).
+  {% if st.needs_consent %}🇩🇪 Mail tylko po zgodzie: gdy wpiszesz <b>E-mail</b> i <b>Zgodę na mail</b>, firma trafia do zakładki ✉️ Maile.{% else %}Firmy z adresem e-mail trafiają do zakładki ✉️ Maile.{% endif %}</div>
+
+<div class="lc-sheet-wrap" id="lcWrap">
+<table class="lc-sheet" id="lcSheet">
+  <thead><tr><th class="ic" title="Mail do tej firmy (zakładka Maile)">✉️</th>{% for c in cols %}<th{% if loop.first %} class="c1"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for ct, vals in rows %}
+  {% set icon = icons[ct.id] %}
+  <tr id="k{{ ct.id }}" data-cid="{{ ct.id }}" data-s="{{ vals.get(status_col, '') if status_col else '' }}" class="{{ 'skip' if ct.status == 'pominiety' }}">
+    <td class="ic">{% if icon[0] %}<a href="{{ url_for('crm_contact_list', lid=cl.id, widok='maile', open=ct.id) }}#k{{ ct.id }}" title="{{ icon[1] }}">{{ icon[0] }}</a>{% endif %}</td>
+    {% for c in cols %}<td{% if loop.first %} class="c1"{% endif %} tabindex="0" data-col="{{ c }}" data-v="{{ vals[c] }}" title="{{ vals[c] }}"{% if c in sugg %} data-list="dl{{ loop.index }}"{% endif %}{% if vals[c]|length > 60 or (vals[c] and '\n' in vals[c]) %} data-long="1"{% endif %}>{{ lc_cell_html(vals[c], role_of.get(c)) }}</td>{% endfor %}
+  </tr>
+  {% else %}
+  <tr><td class="ic"></td><td colspan="{{ cols|length }}" class="lc-hint" style="cursor:default">Lista jest pusta — dodaj pierwszą firmę niżej albo dograj Excel.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if total > rows|length %}<div class="lc-hint" style="margin-top:6px">Pokazano {{ rows|length }} z {{ total }} wierszy — całość jest w „⬇️ Pobierz Excel”.</div>{% endif %}
+
+<div class="lc-below">
+  <form method="post">
+    <input type="hidden" name="widok" value="arkusz"><input type="hidden" name="action" value="dodaj">
+    <input type="text" name="company" placeholder="➕ Nowa firma — wpisz nazwę i Enter" required>
+    <button class="btn btn-secondary btn-sm">Dodaj wiersz</button>
+  </form>
+  <form method="post">
+    <input type="hidden" name="widok" value="arkusz"><input type="hidden" name="action" value="kolumna">
+    <input type="text" name="col" placeholder="➕ Nowa kolumna, np. Data targów" required>
+    <button class="btn btn-secondary btn-sm">Dodaj kolumnę</button>
+  </form>
+</div>
+
+{% for c in cols %}{% if c in sugg %}<datalist id="dl{{ loop.index }}">{% for v in sugg[c] %}<option value="{{ v }}">{% endfor %}</datalist>{% endif %}{% endfor %}
+
+<script>
+(() => {
+  const wrap = document.getElementById('lcWrap'), table = document.getElementById('lcSheet');
+  const cellUrl = {{ url_for('crm_contact_list_cell', lid=cl.id, cid=0)|tojson }};
+  const rows = () => Array.from(table.tBodies[0].rows).filter(r => r.dataset.cid);
+  let toastTimer;
+  function toast(text, bad) {
+    let t = document.querySelector('.lc-toast');
+    if (!t) { t = document.createElement('div'); t.className = 'lc-toast'; document.body.appendChild(t); }
+    t.textContent = text; t.classList.toggle('bad', !!bad); t.style.display = 'block';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, bad ? 6000 : 2500);
+  }
+
+  // --- filtr: szukanie i status (bez przeładowania strony) ---
+  const search = document.getElementById('lcSearch'), shown = document.getElementById('lcShown');
+  let status = '';
+  function rowText(r) { return Array.from(r.cells).map(td => td.dataset.v || '').join(' ').toLowerCase(); }
+  function applyFilter() {
+    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let n = 0, all = 0;
+    rows().forEach(r => {
+      all++;
+      const ok = (!status || r.dataset.s === status) && words.every(w => rowText(r).includes(w));
+      r.style.display = ok ? '' : 'none'; if (ok) n++;
+    });
+    shown.textContent = (words.length || status) ? `${n} z ${all}` : '';
+  }
+  search.addEventListener('input', applyFilter);
+  const chips = document.getElementById('lcChips');
+  if (chips) chips.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    chips.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    status = b.dataset.s; applyFilter();
+  });
+
+  // --- edycja komórki ---
+  let editing = null;
+  function cellAt(td, dRow, dCol) {
+    const tr = td.parentElement, cells = Array.from(tr.cells), i = cells.indexOf(td);
+    if (dCol) { const n = cells[i + dCol]; return n && n.dataset.col !== undefined ? n : null; }
+    let r = tr;
+    do { r = dRow > 0 ? r.nextElementSibling : r.previousElementSibling; } while (r && r.style.display === 'none');
+    return r && r.cells[i] && r.cells[i].dataset.col !== undefined ? r.cells[i] : null;
+  }
+  function open(td) {
+    if (editing) editing.commit();
+    const val = td.dataset.v || '';
+    const box = document.createElement('div'); box.className = 'lc-editor';
+    const long = td.dataset.long || val.length > 60 || val.includes('\n');
+    const el = document.createElement(long && !td.dataset.list ? 'textarea' : 'input');
+    if (el.tagName === 'INPUT') { el.type = 'text'; if (td.dataset.list) el.setAttribute('list', td.dataset.list); }
+    el.value = val;
+    const hint = document.createElement('div'); hint.className = 'lc-hint';
+    hint.textContent = el.tagName === 'TEXTAREA' ? 'Enter — zapisz · Shift+Enter — nowa linia · Esc — cofnij' : 'Enter — zapisz · Tab — w prawo · Esc — cofnij';
+    box.append(el, hint); document.body.appendChild(box);
+    function place() {
+      const rect = td.getBoundingClientRect();
+      const w = Math.min(window.innerWidth - 16, Math.max(rect.width, el.tagName === 'TEXTAREA' ? 360 : 260));
+      box.style.width = w + 'px';
+      box.style.left = Math.max(8, Math.min(rect.left - 2, window.innerWidth - w - 8)) + 'px';
+      box.style.top = Math.max(8, Math.min(rect.top - 2, window.innerHeight - box.offsetHeight - 8)) + 'px';
+    }
+    place();
+    el.focus({ preventScroll: true }); if (el.select) el.select();
+    let done = false;
+    const state = { td, place, commit: () => finish(true), cancel: () => finish(false) };
+    editing = state;
+    async function finish(save, next) {
+      if (done) return; done = true; editing = null;
+      const nv = el.value; box.remove();
+      if (save && nv.trim() !== val.trim()) await saveCell(td, nv);
+      if (next) { next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); open(next); } else if (!editing) td.focus({ preventScroll: true });
+    }
+    el.addEventListener('keydown', ev => {
+      if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      else if (ev.key === 'Enter' && !ev.shiftKey && !ev.altKey) { ev.preventDefault(); finish(true, cellAt(td, 1, 0)); }
+      else if (ev.key === 'Tab') { ev.preventDefault(); finish(true, cellAt(td, 0, ev.shiftKey ? -1 : 1)); }
+    });
+    el.addEventListener('blur', () => setTimeout(() => { if (!done) finish(true); }, 120));
+  }
+  async function saveCell(td, value) {
+    const tr = td.parentElement, cid = tr.dataset.cid;
+    const old = td.innerHTML; td.innerHTML = '<span class="lc-hint">zapisuję…</span>';
+    try {
+      const r = await fetch(cellUrl.replace('/k/0/', `/k/${cid}/`), { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ col: td.dataset.col, value }) });
+      let j = {}; try { j = await r.json(); } catch (e) { j = { error: `serwer odpowiedział ${r.status}` }; }
+      if (!r.ok || !j.ok) throw new Error(j.error || `błąd ${r.status}`);
+      td.dataset.v = j.value; td.title = j.value; td.innerHTML = j.html;
+      if (j.value.length > 60 || j.value.includes('\n')) td.dataset.long = '1';
+      td.classList.remove('saved'); void td.offsetWidth; td.classList.add('saved');
+      const ic = tr.cells[0];
+      ic.innerHTML = j.icon ? `<a href="?widok=maile&open=${cid}#k${cid}"></a>` : '';
+      if (j.icon) { ic.firstChild.textContent = j.icon; ic.firstChild.title = j.icon_title; }
+      tr.classList.toggle('skip', !!j.skipped);
+      {% if status_col %}if (td.dataset.col === {{ status_col|tojson }}) tr.dataset.s = j.value;{% endif %}
+      const mr = document.getElementById('lcMailReady'); if (mr) mr.textContent = j.mail_ready;
+    } catch (err) {
+      td.innerHTML = old; toast('Nie zapisano: ' + err.message, true);
+    }
+  }
+  table.addEventListener('click', e => {
+    if (e.target.closest('a')) return;
+    const td = e.target.closest('td[data-col]'); if (td) open(td);
+  });
+  table.addEventListener('keydown', e => {
+    const td = e.target.closest && e.target.closest('td[data-col]'); if (!td || editing) return;
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); open(td); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const n = cellAt(td, e.key === 'ArrowDown' ? 1 : -1, 0); if (n) n.focus(); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = cellAt(td, 0, e.key === 'ArrowRight' ? 1 : -1); if (n) n.focus(); }
+  });
+  const follow = () => { if (editing) editing.place(); };
+  wrap.addEventListener('scroll', follow); window.addEventListener('scroll', follow); window.addEventListener('resize', follow);
+  {% if added %}const last = rows().pop(); if (last) { last.scrollIntoView({ block: 'center' }); const c = last.cells[2] || last.cells[1]; if (c) setTimeout(() => open(c), 350); }{% endif %}
+})();
+</script>
+{% endblock %}

@@ -265,8 +265,10 @@ def test_pages_upload_and_redraft(app, claude):
     cl = crm.ContactList.query.filter_by(name="Z formularza").one()
     assert cl.market == CODE
     page = c.get(r.headers["Location"]).get_data(as_text=True)
-    assert "Upload GmbH" in page and "Claude: napisz maile (1)" in page and "Wczytano: 1" in page
+    assert "Upload GmbH" in page and "Wczytano: 1" in page and 'id="lcSheet"' in page, "po wczytaniu — arkusz"
     assert re.search(NAV_ON, page), "Listy z Excela zaznaczone w menu"
+    mails = c.get(f"{BASE}/crm/listy/{cl.id}?widok=maile").get_data(as_text=True)
+    assert "Claude: napisz maile (1)" in mails and "Upload GmbH" in mails
     ct = cl.contacts[0]
     c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "popraw", "feedback": "krócej"})
     crm.db.session.expire_all()
@@ -339,7 +341,7 @@ def test_no_send_from_mailbox_of_other_domain(app, claude, sent, monkeypatch):
     assert "err=" in r.headers["Location"] and sent == []
     crm.db.session.expire_all()
     assert crm.db.session.get(crm.ListContact, ct.id).status == "szkic", "nic nie wyszło, szkic czeka"
-    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?widok=maile").get_data(as_text=True)
     assert "Brak skrzynki w domenie" in page
     c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "zatwierdz"})
     html = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "start"}).get_data(as_text=True)
@@ -352,7 +354,7 @@ def test_list_is_per_market_and_in_nav(app):
     c = crm.app.test_client()
     assert c.get(f"/lt/crm/listy/{cl.id}").status_code == 404
     assert "Tylko DE" not in c.get("/lt/crm/listy").get_data(as_text=True)
-    html = c.get(f"/de/crm/listy/{cl.id}").get_data(as_text=True)
+    html = c.get(f"/de/crm/listy/{cl.id}?widok=maile").get_data(as_text=True)
     assert "Tylko DE" in html and re.search(NAV_ON, html)
 
 
@@ -376,7 +378,7 @@ def test_partner_sheet_import_and_growing_merge(app):
     assert by["Stop GmbH"].status == "pominiety" and "Nie kontaktować" in by["Stop GmbH"].note
     assert by["Mit Zgoda GmbH"].consent == "12.01.2027, telefon (Bartek)"
     c = crm.app.test_client()
-    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?widok=maile").get_data(as_text=True)
     assert "bez e-maila" in page and 'href="https://www.linkedin.com/search/results/people/?keywords=Holtmann"' in page
     assert "Claude: napisz maile (1)" in page, "Claude pisze tylko tam, gdzie jest adres"
 
@@ -417,7 +419,7 @@ def test_consent_required_for_list_market(app, claude, sent, monkeypatch):
     assert "err=" in r.headers["Location"]
     html = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "zatwierdz_wszystkie"}).get_data(as_text=True)
     assert "Zatwierdzono 1 maili" in html and "1 bez wpisanej zgody" in html
-    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?widok=maile").get_data(as_text=True)
     assert "wpisaną zgodą" in page and "✓ zgoda" in page
     c.post(f"{BASE}/crm/listy/{cl.id}/k/{nein.id}", data={"action": "zapisz", "consent": "15.01, telefon (Oliwier)",
                                                          "subject": nein.subject, "body": nein.body})
@@ -443,7 +445,7 @@ def test_manual_add_edit_data_and_search(app):
     crm.db.session.expire_all()
     z = crm.db.session.get(crm.ListContact, z[0].id)
     assert z.row() == {"Typ": "Agentur", "Status": "Rozmowa", "Nowe pole": "x"} and z.consent == "dziś, telefon"
-    page = c.get(f"{BASE}/crm/listy/{cl.id}?q=agentur").get_data(as_text=True)
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?widok=maile&q=agentur").get_data(as_text=True)
     assert "Zweite GmbH" in page and "Erste GmbH" not in page
 
 
@@ -481,7 +483,7 @@ def test_edit_form_keeps_multiline_cells(app):
     before = ct.row()
     assert crm.parse_fields_text(crm.lc_fields_text(before)) == before
     c = crm.app.test_client()
-    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?widok=maile").get_data(as_text=True)
     text = next(html.unescape(t) for t in re.findall(r'<textarea name="fields"[^>]*>(.*?)</textarea>', page, re.S)
                 if "Multi GmbH" in t)
     assert "\n  Uwaga: z dwukropkiem" in text, "dalsze linie komórki są wcięte"
@@ -516,3 +518,90 @@ def test_lists_have_own_menu_entry(app):
     assert badge() == before, "po założeniu leada już nie"
     page = c.get(f"{BASE}/crm/listy").get_data(as_text=True)
     assert re.search(NAV_ON, page)
+
+
+def _cell(c, cl, ct, col, value):
+    r = c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}/pole", data={"col": col, "value": value})
+    return r.status_code, r.get_json()
+
+
+def test_sheet_is_default_view_like_excel(app):
+    cl, _ = make_list("Arkusz", rows=PARTNER_ROWS)
+    c = crm.app.test_client()
+    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    assert 'id="lcSheet"' in page and "📋 Arkusz" in page and "✉️ Maile" in page
+    heads = re.findall(r"<th[^>]*>([^<]*)</th>", page)
+    assert heads[1:len(PARTNER_ROWS[0]) + 1] == PARTNER_ROWS[0], "kolumny jak w pliku, w tej samej kolejności"
+    assert '>LinkedIn ↗</a>' in page, "link jako krótki przycisk"
+    assert '<span class="lc-chip t-red">Nie kontaktować</span>' in page
+    assert re.search(r'<tr id="k\d+" data-cid="\d+" data-s="Nie kontaktować" class="skip">', page)
+    assert ">Do napisania (2)</button>" in page, "filtr po statusach z pliku"
+    assert 'data-col="Status"' in page and 'data-list="dl3"' in page and '<datalist id="dl3">' in page \
+        and '<option value="Partner">' in page, \
+        "kolumna Status podpowiada wartości jak lista rozwijana"
+    stop = next(x for x in cl.contacts if x.company == "Stop GmbH")
+    assert "⛔" in page and stop.note in page
+
+
+def test_sheet_cell_edit_updates_crm_fields(app, monkeypatch):
+    monkeypatch.setenv("LIST_CONSENT_MARKETS", CODE)
+    cl, _ = make_list("Komórki", rows=PARTNER_ROWS)
+    by = {x.company: x for x in cl.contacts}
+    h = by["Holtmann GmbH & Co. KG"]
+    c = crm.app.test_client()
+    code, j = _cell(c, cl, h, "E-mail", "nie-adres")
+    assert code == 400 and "e-mail" in j["error"]
+    code, j = _cell(c, cl, h, "E-mail", "Jörg <j.zeissig@holtmann-cell.de>")
+    assert code == 200 and j["value"] == "j.zeissig@holtmann-cell.de" and j["icon"] == "" and j["mail_ready"] == 1, \
+        "adres jest, ale bez zgody (DE) — jeszcze nie do maila"
+    code, j = _cell(c, cl, h, "Zgoda na mail (kiedy, kto)", "16.12, telefon (Bartek)")
+    assert code == 200 and j["icon"] == "📨" and j["mail_ready"] == 2
+    code, j = _cell(c, cl, h, "Następny krok", "Oferta mailem\nPotem telefon")
+    assert code == 200 and j["value"] == "Oferta mailem\nPotem telefon"
+    code, j = _cell(c, cl, h, "Status", "Nie kontaktować")
+    assert j["skipped"] and j["icon"] == "⛔" and '<span class="lc-chip t-red">' in j["html"]
+    code, j = _cell(c, cl, h, "Status", "Rozmowa")
+    assert not j["skipped"] and j["icon"] == "📨", "zmiana statusu przywraca firmę"
+    code, j = _cell(c, cl, h, "Termin targów", "03.03.2027")
+    assert code == 200
+    code, j = _cell(c, cl, h, "LinkedIn", "")
+    crm.db.session.expire_all()
+    h = crm.db.session.get(crm.ListContact, h.id)
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    assert h.email == "j.zeissig@holtmann-cell.de" and h.consent == "16.12, telefon (Bartek)" and h.status == "nowy"
+    assert h.row()["Następny krok"] == "Oferta mailem\nPotem telefon" and "LinkedIn" not in h.row()
+    assert h.row()["Termin targów"] == "03.03.2027" and "Termin targów" in json.loads(cl.columns)
+    h.status = "wyslany"
+    crm.db.session.commit()
+    code, j = _cell(c, cl, h, "E-mail", "inny@holtmann-cell.de")
+    assert code == 400 and "już wyszedł" in j["error"]
+    other, _ = make_list("Inna", rows=[["Firma"], ["X GmbH"]])
+    assert c.post(f"{BASE}/crm/listy/{other.id}/k/{h.id}/pole", data={"col": "Firma", "value": "Y"}).status_code == 404
+
+
+def test_sheet_add_row_column_merge_and_export(app):
+    cl, _ = make_list("Eksport", rows=PARTNER_ROWS)
+    c = crm.app.test_client()
+    page = c.post(f"{BASE}/crm/listy/{cl.id}", data={"widok": "arkusz", "action": "dodaj", "company": "Nowa Messe GmbH"}).get_data(as_text=True)
+    assert 'id="lcSheet"' in page and "Dodano do listy" in page and "Nowa Messe GmbH" in page
+    page = c.post(f"{BASE}/crm/listy/{cl.id}", data={"widok": "arkusz", "action": "kolumna", "col": "Data targów"}).get_data(as_text=True)
+    assert "<th>Data targów</th>" in page and "Dodano kolumnę" in page
+    page = c.post(f"{BASE}/crm/listy/{cl.id}", data={"widok": "arkusz", "action": "kolumna", "col": "Status"}).get_data(as_text=True)
+    assert "już jest" in page
+    v2 = [["Firma", "Status"], ["Messeprojekt GmbH", "Rozmowa"], ["Dritte GmbH", "Do sprawdzenia"]]
+    page = c.post(f"{BASE}/crm/listy/{cl.id}", data={"widok": "arkusz", "action": "uzupelnij", "file": (io.BytesIO(xlsx(v2)), "v2.xlsx")},
+                  content_type="multipart/form-data").get_data(as_text=True)
+    assert 'id="lcSheet"' in page and "Nikogo nie usunięto" in page and "Dritte GmbH" in page
+    h = next(x for x in cl.contacts if x.company.startswith("Holtmann"))
+    _cell(c, cl, h, "Notatki", "=HYPERLINK(\"http://x\")")
+    r = c.get(f"{BASE}/crm/listy/{cl.id}/xlsx")
+    assert r.status_code == 200 and "spreadsheetml" in r.headers["Content-Type"]
+    ws = openpyxl.load_workbook(io.BytesIO(r.data)).active
+    header = [x.value for x in ws[1]]
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    assert header == crm.lc_sheet_columns(cl)[0] and "Data targów" in header
+    rows = {r[0]: r for r in ws.iter_rows(min_row=2, values_only=True)}
+    assert len(rows) == 6 and rows["Messeprojekt GmbH"][header.index("Status")] == "Rozmowa"
+    cell = next(r for r in ws.iter_rows(min_row=2) if r[0].value.startswith("Holtmann"))[header.index("Notatki")]
+    assert cell.data_type == "s" and cell.value.startswith("=HYPERLINK"), "tekst z listy nie staje się formułą"
