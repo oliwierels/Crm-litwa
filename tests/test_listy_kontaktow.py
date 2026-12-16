@@ -507,6 +507,10 @@ def test_lists_have_own_menu_entry(app):
     ct.status = "odpisal"
     crm.db.session.commit()
     assert badge() == before + 1, "odpowiedź bez leada liczy się w menu"
+    page = c.get(f"{BASE}/crm/listy").get_data(as_text=True)
+    shown = re.search(r'href="[^"]*/crm/listy" class="(?:nav-link|subnav-tab)[^"]*"[^>]*>(?:(?!</a>).)*?'
+                      r'class="(?:nav-count|subnav-count)"[^>]*>(\d+)<', page, re.S)
+    assert shown and int(shown.group(1)) == before + 1, "licznik widać w menu"
     ct.lead_id = 999999
     crm.db.session.commit()
     assert badge() == before, "po założeniu leada już nie"
