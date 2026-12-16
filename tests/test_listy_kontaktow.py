@@ -605,3 +605,23 @@ def test_sheet_add_row_column_merge_and_export(app):
     assert len(rows) == 6 and rows["Messeprojekt GmbH"][header.index("Status")] == "Rozmowa"
     cell = next(r for r in ws.iter_rows(min_row=2) if r[0].value.startswith("Holtmann"))[header.index("Notatki")]
     assert cell.data_type == "s" and cell.value.startswith("=HYPERLINK"), "tekst z listy nie staje się formułą"
+
+
+def test_sheet_search_whole_list_and_add_without_company(app, monkeypatch):
+    cl, _ = make_list("Duża", rows=PARTNER_ROWS)
+    monkeypatch.setattr(crm, "LC_SHEET_MAX", 1)  # arkusz pokazuje 1 wiersz naraz
+    c = crm.app.test_client()
+    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    assert page.count('data-cid="') == 1 and "Pokazano 1 z 4" in page and "const serverSide = true" in page
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?q=zora").get_data(as_text=True)
+    assert "Mit Zgoda GmbH" in page and page.count('data-cid="') == 1 and "1 z 4" in page, "szuka w całej liście"
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?s=Nie+kontaktowa%C4%87").get_data(as_text=True)
+    assert "Stop GmbH" in page and 'class="on" data-s="Nie kontaktować"' in page
+    page = c.post(f"{BASE}/crm/listy/{cl.id}", data={"widok": "arkusz", "action": "dodaj", "name": "Nora Ohnefirma",
+                                                     "email": "nora@ohne-firma.de"}).get_data(as_text=True)
+    assert "Dodano do listy" in page
+    crm.db.session.expire_all()
+    nora = next(x for x in crm.db.session.get(crm.ContactList, cl.id).contacts if x.email == "nora@ohne-firma.de")
+    assert nora.name == "Nora Ohnefirma" and not nora.company
+    page = c.post(f"{BASE}/crm/listy/{cl.id}", data={"widok": "arkusz", "action": "dodaj"}).get_data(as_text=True)
+    assert "Wpisz co najmniej firmę, osobę albo e-mail" in page

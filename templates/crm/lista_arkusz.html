@@ -62,8 +62,11 @@
 {% include "crm/_lista_tabs.html" %}
 
 <div class="lc-tools">
-  <input type="search" id="lcSearch" class="grow" placeholder="🔍 Szukaj w liście: firma, osoba, miasto, notatka…" autocomplete="off">
-  <span class="lc-hint" id="lcShown"></span>
+  <form method="get" class="grow" id="lcSearchForm" style="display:flex;gap:6px">
+    {% if sv %}<input type="hidden" name="s" value="{{ sv }}">{% endif %}
+    <input type="search" name="q" id="lcSearch" value="{{ sq }}" placeholder="🔍 Szukaj w liście: firma, osoba, miasto, notatka…" autocomplete="off">
+  </form>
+  <span class="lc-hint" id="lcShown">{% if sq or sv %}{{ total }} z {{ total_all }} · <a href="{{ url_for('crm_contact_list', lid=cl.id) }}">pokaż wszystkie</a>{% endif %}</span>
   <div class="right">
     <a class="btn btn-secondary btn-sm" href="{{ url_for('crm_contact_list_xlsx', lid=cl.id) }}" title="Cała lista jako plik .xlsx — te same kolumny">⬇️ Pobierz Excel</a>
     <form method="post" enctype="multipart/form-data" id="lcMergeForm" style="display:inline">
@@ -76,8 +79,8 @@
 
 {% if status_counts %}
 <div class="lc-chips" id="lcChips">
-  <button type="button" class="on" data-s="">Wszystkie ({{ total }})</button>
-  {% for val, n in status_counts %}<button type="button" data-s="{{ val }}">{{ val }} ({{ n }})</button>{% endfor %}
+  <button type="button" class="{{ 'on' if not sv }}" data-s="">Wszystkie ({{ total_all }})</button>
+  {% for val, n in status_counts %}<button type="button" class="{{ 'on' if sv == val }}" data-s="{{ val }}">{{ val }} ({{ n }})</button>{% endfor %}
 </div>
 {% endif %}
 
@@ -100,12 +103,15 @@
   </tbody>
 </table>
 </div>
-{% if total > rows|length %}<div class="lc-hint" style="margin-top:6px">Pokazano {{ rows|length }} z {{ total }} wierszy — całość jest w „⬇️ Pobierz Excel”.</div>{% endif %}
+{% if total > rows|length %}<div class="lc-hint" style="margin-top:6px">Pokazano {{ rows|length }} z {{ total }} wierszy — wpisz w szukajkę i naciśnij <b>Enter</b>
+  (szuka w całej liście) albo wybierz status; całość jest też w „⬇️ Pobierz Excel”.</div>{% endif %}
 
 <div class="lc-below">
-  <form method="post">
+  <form method="post" title="Wystarczy jedno z pól: firma, osoba albo e-mail">
     <input type="hidden" name="widok" value="arkusz"><input type="hidden" name="action" value="dodaj">
-    <input type="text" name="company" placeholder="➕ Nowa firma — wpisz nazwę i Enter" required>
+    <input type="text" name="company" placeholder="➕ Nowa firma">
+    <input type="text" name="name" placeholder="Osoba (opcjonalnie)" style="flex-basis:150px;width:170px">
+    <input type="text" name="email" placeholder="E-mail (opcjonalnie)" style="flex-basis:150px;width:190px">
     <button class="btn btn-secondary btn-sm">Dodaj wiersz</button>
   </form>
   <form method="post">
@@ -132,7 +138,8 @@
 
   // --- filtr: szukanie i status (bez przeładowania strony) ---
   const search = document.getElementById('lcSearch'), shown = document.getElementById('lcShown');
-  let status = '';
+  const serverSide = {{ 'true' if truncated or sv else 'false' }};  // duża lista albo filtr już z serwera
+  let status = {{ sv|tojson }};
   function rowText(r) { return Array.from(r.cells).map(td => td.dataset.v || '').join(' ').toLowerCase(); }
   function applyFilter() {
     const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -142,12 +149,17 @@
       const ok = (!status || r.dataset.s === status) && words.every(w => rowText(r).includes(w));
       r.style.display = ok ? '' : 'none'; if (ok) n++;
     });
-    shown.textContent = (words.length || status) ? `${n} z ${all}` : '';
+    if (words.length || (status && !serverSide)) shown.textContent = `${n} z ${all}`;
   }
   search.addEventListener('input', applyFilter);
   const chips = document.getElementById('lcChips');
   if (chips) chips.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
+    if (serverSide) {  // duża lista — status w całej liście, nie tylko w pokazanych wierszach
+      const u = new URL(location.href); u.searchParams.delete('widok');
+      if (b.dataset.s) u.searchParams.set('s', b.dataset.s); else u.searchParams.delete('s');
+      location.href = u.toString(); return;
+    }
     chips.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
     status = b.dataset.s; applyFilter();
   });

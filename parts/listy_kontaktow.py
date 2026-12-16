@@ -1079,8 +1079,17 @@ def crm_contact_list(lid):
             if status_col and vals.get(status_col):
                 status_counts[vals[status_col]] = status_counts.get(vals[status_col], 0) + 1
         sugg = lc_suggestions(cols, role_of, [v for _, v in rows])
+        total_all = len(rows)
+        # szukanie i status po stronie serwera — przy dużej liście arkusz pokazuje tylko część wierszy naraz
+        sq = " ".join(request.args.get("q", "").lower().split())
+        sv = request.args.get("s", "")
+        if sq:
+            rows = [(ct, v) for ct, v in rows if all(w in " ".join(v.values()).lower() for w in sq.split())]
+        if sv and status_col:
+            rows = [(ct, v) for ct, v in rows if v.get(status_col) == sv]
         return render_template("crm/lista_arkusz.html", cl=cl, st=st, cols=cols, role_of=role_of,
-                               rows=rows[:LC_SHEET_MAX], total=len(rows), status_col=status_col,
+                               rows=rows[:LC_SHEET_MAX], total=len(rows), total_all=total_all, sq=sq, sv=sv,
+                               truncated=total_all > LC_SHEET_MAX, status_col=status_col,
                                status_counts=sorted(status_counts.items(), key=lambda kv: -kv[1]), sugg=sugg,
                                icons={ct.id: lc_mail_icon(cl, ct) for ct, _ in rows[:LC_SHEET_MAX]},
                                mail_ready=lc_mail_ready(cl), msg=msg, imported=imported,
