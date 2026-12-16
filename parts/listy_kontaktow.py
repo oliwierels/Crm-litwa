@@ -26,6 +26,7 @@ LC_AI_MODEL = os.environ.get("LIST_AI_MODEL", "").strip() or OFFER_AI_MODEL
 LC_STATUSES = {"nowy": "do napisania", "szkic": "do sprawdzenia", "gotowy": "zatwierdzony", "wyslany": "wysłany",
                "odpisal": "odpisał(a)", "blad": "błąd wysyłki", "pominiety": "pominięty", "wysylanie": "wysyłanie…"}
 LC_SENDABLE = ("szkic", "gotowy")  # przycisk „Wyślij” (kolejka bierze tylko „gotowy”)
+LC_STALE_MIN = 15  # „wysyłanie…” dłużej niż tyle minut = wysyłka przerwana (restart) — sprawdzamy Wysłane
 _LC_LOCK = threading.Lock()
 _LC_DRAFTING = {}  # id listy → {"done", "total", "error"} — Claude pisze w tle
 
@@ -384,8 +385,11 @@ def lc_send(cl, ct):
     if problem:
         return problem
     # zajęcie w bazie PRZED wysyłką: „Wyślij teraz” i kolejka w tej samej chwili nie wyślą tego samego maila dwa razy
+    # przy okazji rezerwujemy odstęp kolejki (last_sent_at) — kolejka nie wyśle kolejnego maila równolegle
     claimed = (ListContact.query.filter(ListContact.id == ct.id, ListContact.status.in_(LC_SENDABLE))
-               .update({"status": "wysylanie"}, synchronize_session=False))
+               .update({"status": "wysylanie", "sent_at": datetime.utcnow()}, synchronize_session=False))
+    if claimed:
+        cl.last_sent_at = datetime.utcnow()
     db.session.commit()
     if not claimed:
         db.session.refresh(ct)
@@ -418,12 +422,35 @@ def lc_sent_today(list_id=None):
     return q.count()
 
 
+def recover_stale_sends():
+    """„wysyłanie…” dłużej niż LC_STALE_MIN minut (np. restart w trakcie SMTP): jest kopia w Wysłanych → „wysłany”,
+    nie ma → „błąd” z prośbą o sprawdzenie. Nigdy nie wysyłamy ponownie sami — nikt nie dostanie maila dwa razy."""
+    limit = datetime.utcnow() - timedelta(minutes=LC_STALE_MIN)
+    stale = ListContact.query.filter(ListContact.status == "wysylanie",
+                                     db.or_(ListContact.sent_at.is_(None), ListContact.sent_at < limit)).all()
+    for ct in stale:
+        since = (ct.sent_at or limit) - timedelta(minutes=2)
+        copy = (MailMessage.query.execution_options(all_markets=True)
+                .filter(MailMessage.folder == "sent", MailMessage.date >= since,
+                        MailMessage.to_addrs.ilike(f"%{ct.email}%")).first())
+        if copy:
+            ct.status, ct.note, ct.message_id = "wyslany", None, (copy.message_id or "")[:400] or None
+        else:
+            ct.status, ct.note = "blad", ("wysyłka przerwana (restart CRM) — sprawdź w Wysłanych, czy mail wyszedł, "
+                                          "zanim wyślesz ponownie")
+    if stale:
+        db.session.commit()
+    return len(stale)
+
+
 def contact_list_tick():
     """Kolejka: z każdej trwającej listy najwyżej jeden mail, gdy minął odstęp — tylko pon–pt, w godzinach listy,
-    w dziennych limitach, tylko zatwierdzone. Bez zatwierdzonych lista staje (pauza / koniec)."""
+    w dziennych limitach, tylko zatwierdzone, nigdy równolegle z trwającą wysyłką. Bez zatwierdzonych lista staje
+    (pauza / koniec)."""
     if not _LC_LOCK.acquire(blocking=False):
         return
     try:
+        recover_stale_sends()
         local = _warsaw_now()
         for cl in ContactList.query.filter_by(status="trwa").order_by(ContactList.id).all():
             if local.weekday() >= 5 or not ((cl.hour_from or 0) <= local.hour < (cl.hour_to or 24)):
@@ -433,10 +460,12 @@ def contact_list_tick():
                 continue
             if lc_sent_today(cl.id) >= (cl.daily_max or 0) or lc_sent_today() >= LC_DAILY_MAX:
                 continue
+            if ListContact.query.filter_by(list_id=cl.id, status="wysylanie").count():
+                continue  # trwa wysyłka (np. „Wyślij teraz”) — kolejka czeka
             ct = ListContact.query.filter_by(list_id=cl.id, status="gotowy").order_by(ListContact.id).first()
             if ct is None:
                 waiting = ListContact.query.filter(ListContact.list_id == cl.id,
-                                                   ListContact.status.in_(("nowy", "szkic"))).count()
+                                                   ListContact.status.in_(("nowy", "szkic", "wysylanie"))).count()
                 cl.status = "pauza" if waiting else "koniec"
             else:
                 lc_send(cl, ct)

@@ -292,6 +292,36 @@ def test_contact_is_claimed_before_sending(app, claude, sent, monkeypatch):
     assert len(sent) == 1 and crm.db.session.get(crm.ListContact, ct.id).status == "wyslany"
 
 
+def test_queue_waits_for_inflight_send_and_recovers_stale(app, claude, sent, monkeypatch):
+    cl, _ = make_list("W locie", rows=[["E-Mail"], ["fly1@inflight-test.de"], ["fly2@inflight-test.de"],
+                                      ["fly3@inflight-test.de"]])
+    a, b, d = cl.contacts
+    for ct in (a, b, d):
+        ct.subject, ct.body, ct.status = "S", "B", "gotowy"
+    a.status, a.sent_at = "wysylanie", datetime.utcnow()  # ktoś właśnie klika „Wyślij teraz”
+    cl.status = "trwa"
+    crm.db.session.commit()
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc))
+    monkeypatch.setattr(crm, "_lc_day_start_utc", lambda: datetime.utcnow() - timedelta(hours=1))
+    crm.contact_list_tick()
+    assert sent == [], "kolejka nie wysyła równolegle z trwającą wysyłką"
+    # wysyłka przerwana restartem: po 15 min — kopia w Wysłanych → wysłany, bez kopii → błąd (bez ponownej wysyłki)
+    a.sent_at = d.sent_at = datetime.utcnow() - timedelta(minutes=20)
+    d.status = "wysylanie"
+    crm.db.session.add(crm.MailMessage(mailbox="o.latek@33bots.de", market=CODE, folder="sent", message_id="<copy@x>",
+                                       to_addrs="fly1@inflight-test.de", date=datetime.utcnow() - timedelta(minutes=19)))
+    crm.db.session.commit()
+    assert crm.recover_stale_sends() == 2
+    crm.db.session.expire_all()
+    a, d = crm.db.session.get(crm.ListContact, a.id), crm.db.session.get(crm.ListContact, d.id)
+    assert a.status == "wyslany" and a.message_id == "<copy@x>"
+    assert d.status == "blad" and "sprawdź w Wysłanych" in d.note
+    crm.db.session.get(crm.ContactList, cl.id).last_sent_at = None
+    crm.db.session.commit()
+    crm.contact_list_tick()
+    assert [s["to"] for s in sent] == ["fly2@inflight-test.de"], "potem kolejka rusza, błędu nie ponawia"
+
+
 def test_no_send_from_mailbox_of_other_domain(app, claude, sent, monkeypatch):
     """Lista niemiecka nie wyjdzie ze skrzynki .lt / .pl — bez skrzynki w domenie rynku CRM nic nie wysyła."""
     monkeypatch.setattr(crm, "_lc_sender", lambda cl: {"id": 1, "name": "Oliwier", "email": "o.latek@inna-domena.example",
