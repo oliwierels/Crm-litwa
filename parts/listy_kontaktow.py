@@ -24,7 +24,7 @@ LC_MAX_RATE = 20  # najwięcej maili na godzinę z jednej listy (jak Blitzkrieg)
 LC_DAILY_MAX = int(os.environ.get("LIST_DAILY_MAX", "60") or 60)  # najwięcej maili dziennie ze wszystkich list (domena!)
 LC_AI_MODEL = os.environ.get("LIST_AI_MODEL", "").strip() or OFFER_AI_MODEL
 LC_STATUSES = {"nowy": "do napisania", "szkic": "do sprawdzenia", "gotowy": "zatwierdzony", "wyslany": "wysłany",
-               "odpisal": "odpisał(a)", "blad": "błąd wysyłki", "pominiety": "pominięty"}
+               "odpisal": "odpisał(a)", "blad": "błąd wysyłki", "pominiety": "pominięty", "wysylanie": "wysyłanie…"}
 LC_SENDABLE = ("szkic", "gotowy")  # przycisk „Wyślij” (kolejka bierze tylko „gotowy”)
 _LC_LOCK = threading.Lock()
 _LC_DRAFTING = {}  # id listy → {"done", "total", "error"} — Claude pisze w tle
@@ -383,6 +383,14 @@ def lc_send(cl, ct):
     problem = lc_sender_problem(cl)
     if problem:
         return problem
+    # zajęcie w bazie PRZED wysyłką: „Wyślij teraz” i kolejka w tej samej chwili nie wyślą tego samego maila dwa razy
+    claimed = (ListContact.query.filter(ListContact.id == ct.id, ListContact.status.in_(LC_SENDABLE))
+               .update({"status": "wysylanie"}, synchronize_session=False))
+    db.session.commit()
+    if not claimed:
+        db.session.refresh(ct)
+        return "ten mail już wychodzi albo wyszedł"
+    db.session.refresh(ct)
     sender = _lc_sender(cl)
     unsub = {"lt": "NE", "de": "NEIN"}.get(cl.market, "NIE")
     err = _smtp_send(ct.email, ct.subject, _lc_body_with_footer(cl, ct.body), sender["name"], sender=sender,

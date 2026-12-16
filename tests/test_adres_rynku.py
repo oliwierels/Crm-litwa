@@ -53,6 +53,16 @@ def test_requests_without_prefix_follow_the_page(leads):
     assert "/crm/rynek/de" in html
 
 
+def test_switcher_under_prefix_goes_to_other_address():
+    c = crm.app.test_client()
+    r = c.get("/de/crm/rynek/lt")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/lt/crm/")
+    r = c.get("/crm/rynek/lt", headers={"Referer": "https://crm.example/de/crm/leads"})
+    assert r.headers["Location"].endswith("/lt/crm/"), "kliknięcie ze strony pod /de"
+    r = c.get("/crm/rynek/de")
+    assert "crm_market=de" in r.headers.get("Set-Cookie", ""), "bez prefiksu — przełącznik jak dawniej"
+
+
 def test_login_returns_to_the_same_address(monkeypatch):
     monkeypatch.setenv("CRM_PASSWORD", "bardzo-dlugie-haslo-123")
     c = crm.app.test_client()

@@ -79,6 +79,9 @@ def _remember_switched_market(resp):
 
 @app.route("/crm/rynek/<code>")
 def set_market(code):
+    prefixed = market_prefix()
+    if prefixed and code in markets.MARKETS and code != prefixed:
+        return redirect(f"/{code}/crm/")  # pod osobnym adresem rynku przełącznik prowadzi pod adres drugiego rynku
     resp = redirect(url_for("crm_dashboard") if "/leads/" in (request.referrer or "") else (request.referrer or "/crm/"))
     if code in markets.MARKETS:
         resp.set_cookie(MARKET_COOKIE, code, max_age=3600 * 24 * 365, samesite="Lax")

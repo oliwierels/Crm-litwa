@@ -260,6 +260,7 @@ def test_pages_upload_and_redraft(app, claude):
     assert cl.market == CODE
     page = c.get(r.headers["Location"]).get_data(as_text=True)
     assert "Upload GmbH" in page and "Claude: napisz maile (1)" in page and "Wczytano: 1" in page
+    assert "Listy z Excela" in page and "Blitzkrieg" in page, "zakładka w menu Kampanie"
     ct = cl.contacts[0]
     c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "popraw", "feedback": "krócej"})
     crm.db.session.expire_all()
@@ -269,6 +270,26 @@ def test_pages_upload_and_redraft(app, claude):
     bad = c.post(f"{BASE}/crm/listy", data={"name": "x", "file": (io.BytesIO(b""), "pusty.csv")},
                  content_type="multipart/form-data")
     assert bad.status_code == 200 and "wybierz plik" in bad.get_data(as_text=True)
+
+
+def test_contact_is_claimed_before_sending(app, claude, sent, monkeypatch):
+    """Druga wysyłka tej samej osoby w trakcie pierwszej (przycisk + kolejka naraz) nic nie wysyła."""
+    cl, _ = make_list("Wyścig", rows=[["E-Mail"], ["race@claim-test.de"]])
+    ct = cl.contacts[0]
+    ct.subject, ct.body, ct.status = "S", "B", "gotowy"
+    crm.db.session.commit()
+    inner = []
+    real = crm._smtp_send
+
+    def send_and_race(*a, **kw):
+        if not inner:  # w trakcie pierwszej wysyłki ktoś klika drugi raz
+            inner.append(crm.lc_send(crm.db.session.get(crm.ContactList, cl.id), crm.db.session.get(crm.ListContact, ct.id)))
+        return real(*a, **kw)
+    monkeypatch.setattr(crm, "_smtp_send", send_and_race)
+    assert crm.lc_send(cl, ct) is None
+    crm.db.session.commit()
+    assert inner == ["ta osoba nie czeka na wysyłkę"] or inner == ["ten mail już wychodzi albo wyszedł"]
+    assert len(sent) == 1 and crm.db.session.get(crm.ListContact, ct.id).status == "wyslany"
 
 
 def test_no_send_from_mailbox_of_other_domain(app, claude, sent, monkeypatch):
