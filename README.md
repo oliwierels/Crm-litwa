@@ -145,6 +145,24 @@ Piszesz do ludzi z pliku (np. wystawcy targów) prosto z CRM, zamiast z Claude'a
 
 Maile idą ze skrzynki osoby w domenie rynku (`o.latek@33bots.de` itd.). Claude potrzebuje `ANTHROPIC_API_KEY`.
 
+**Lista rośnie** (panel „➕ Lista rośnie” na stronie listy):
+
+- **Uzupełnij z pliku**: wgrywasz nową wersję tego samego Excela.
+  - Tę samą osobę CRM rozpoznaje po e-mailu, a bez e-maila po firmie.
+  - Nowe osoby i nowe kolumny są dopisywane, znane osoby uzupełniane.
+  - Nikt nie jest usuwany, a zgoda wpisana w CRM zostaje.
+- **Dodaj ręcznie**: firma, osoba, e-mail, telefon i dowolne pola „Kolumna: wartość”.
+- Przy każdej osobie przycisk **✏️ Edytuj dane i zgodę**.
+- Z czatu z Claude'em (konektor CRM):
+  - `contact_lists` pokazuje listy i osoby;
+  - `contact_list_upsert` dopisuje albo uzupełnia osoby i niczego nie wysyła.
+- Firmy bez adresu zostają na liście jako „bez e-maila”. Claude pisze tylko tam, gdzie jest adres.
+- Status z pliku „Nie kontaktować” albo „kein Interesse” pomija osobę.
+
+**Niemcy: mail tylko po zgodzie.** Na rynkach z `LIST_CONSENT_MARKETS` (domyślnie `de`) mail z listy wychodzi tylko do
+osoby z wpisaną zgodą (kiedy, kanał, kto), czyli kolumną „Zgoda na mail” w pliku albo polem przy osobie. Bez zgody nie
+działa „Wyślij”, „Zatwierdź” ani kolejka.
+
 ## Przeniesienie litewskich leadów z polskiego CRM
 
 `PL_DATABASE_URL`: jeśli polski CRM jest w innym projekcie Railway, skopiuj z jego Postgresa
