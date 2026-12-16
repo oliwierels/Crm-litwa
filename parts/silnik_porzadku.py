@@ -92,6 +92,8 @@ def crm_notice_open(nid):
             return redirect(url_for("crm_lead_detail", lead_id=n.lead_id))
         if n.kind == "produkt" and "crm_product_tests" in app.view_functions:
             return redirect(url_for("crm_product_tests"))
+        if n.kind == "lista" and "crm_contact_lists" in app.view_functions:  # odpowiedź z listy z Excela
+            return redirect(url_for("crm_contact_lists"))
     return redirect(url_for("crm_dashboard"))
 
 

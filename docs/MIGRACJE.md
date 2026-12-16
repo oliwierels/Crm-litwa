@@ -79,3 +79,49 @@ DROP TABLE product_test_leads;
 DELETE FROM app_settings WHERE key LIKE 'meta_leads%';
 DELETE FROM notices WHERE kind = 'produkt';
 ```
+
+## Listy z Excela — `contact_lists`, `contact_list_items` (16.12.2026)
+
+Dwie nowe tabele (tworzy je `db.create_all()` przy starcie w obu CRM; w menu zakładka jest w CRM LT/DE: Kampanie →
+Listy z Excela). Kod: `parts/listy_kontaktow.py`, widoki `templates/crm/listy.html`, `templates/crm/lista.html`.
+Nowa biblioteka: `openpyxl==3.1.5` (czytanie plików .xlsx).
+
+`contact_lists` — jedna lista z pliku:
+
+| Kolumna | Typ | Do czego |
+|---|---|---|
+| id | INTEGER | klucz |
+| name, filename | VARCHAR(200) | nazwa listy, nazwa wgranego pliku |
+| market | VARCHAR(2) | rynek (język maili, skrzynka nadawcy, filtr widoku) |
+| sender_id | INTEGER | od kogo idą maile |
+| instruction | TEXT | o czym i do kogo piszemy (dla Claude'a) |
+| columns | TEXT (JSON) | kolumny z pliku |
+| status | VARCHAR(20) | kolejka: szkic / trwa / pauza / koniec |
+| rate_per_hour, hour_from, hour_to, daily_max | INTEGER | tempo kolejki (domyślnie 5/h, 9–17, 40 dziennie) |
+| created_by, created_at, started_at, last_sent_at | INTEGER, TIMESTAMP | kto, kiedy |
+
+`contact_list_items` — jedna osoba z listy:
+
+| Kolumna | Typ | Do czego |
+|---|---|---|
+| id, list_id | INTEGER | klucz, lista |
+| email, name, company, phone, city | VARCHAR | dane rozpoznane w pliku |
+| data | TEXT (JSON) | cały wiersz z pliku |
+| status | VARCHAR(20) | nowy / szkic / gotowy / wyslany / odpisal / blad / pominiety |
+| subject, body | VARCHAR(300), TEXT | mail (napisany przez Claude'a, poprawiony przez człowieka) |
+| note | VARCHAR(300) | powód pominięcia, błąd, uwaga Claude'a |
+| drafted_at, approved_at, sent_at, replied_at | TIMESTAMP | kiedy napisany / zatwierdzony / wysłany / odpowiedź |
+| message_id, reply_snippet | VARCHAR(400), VARCHAR(600) | nasz Message-ID, początek odpowiedzi |
+| lead_id | INTEGER | lead zrobiony z tej osoby |
+
+Powiadomienia o odpowiedziach: `notices.kind = 'lista'`. Leady zrobione z odpowiedzi to zwykłe wiersze `leads`
+(źródło „Lista: …”) — cofnięcie ich nie usuwa. Zmienne (opcjonalne): `LIST_DAILY_MAX` (domyślnie 60 maili dziennie ze
+wszystkich list), `LIST_AI_MODEL`, `CONTACT_LISTS=0` wyłącza kolejkę i sprawdzanie odpowiedzi.
+
+Cofnięcie (najpierw wdrożyć poprzednią wersję kodu albo ustawić `CONTACT_LISTS=0`):
+
+```sql
+DROP TABLE contact_list_items;
+DROP TABLE contact_lists;
+DELETE FROM notices WHERE kind = 'lista';
+```

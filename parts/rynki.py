@@ -14,12 +14,23 @@ DEFAULT_MARKET = os.environ.get("DEFAULT_MARKET", "").strip().lower() if os.envi
 MARKET_COOKIE = "crm_market"
 
 
+def market_prefix():
+    """Rynek z adresu (…/de/crm/…, …/lt/crm/… — osobny adres rynku, parts/rynki_filtr.py) albo None."""
+    if not has_request_context():
+        return None
+    code = request.environ.get("crm.market_prefix")
+    return code if code in markets.MARKETS else None
+
+
 def current_market():
-    """Rynek oglądany w CRM (przełącznik w menu); poza zapytaniem przeglądarki — domyślny."""
+    """Rynek oglądany w CRM: z adresu (/de, /lt), inaczej z przełącznika w menu; poza zapytaniem przeglądarki — domyślny."""
     if has_request_context():
         forced = getattr(g, "market_force", None)
         if forced:
             return forced
+        prefixed = market_prefix()
+        if prefixed:
+            return prefixed
         code = request.cookies.get(MARKET_COOKIE, "")
         if code in markets.MARKETS:
             return code

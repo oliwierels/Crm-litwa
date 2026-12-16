@@ -1,0 +1,299 @@
+"""Listy z Excela: wgrany plik → Claude pisze każdemu → sprawdzenie → wysyłka przyciskiem albo powolną kolejką →
+odpowiedź → lead. Ten sam plik w CRM PL i LT/DE (w LT/DE przez osobny adres /de)."""
+import io
+import json
+from datetime import datetime, timedelta, timezone
+
+import openpyxl
+import pytest
+
+import crm
+
+MULTI = len(crm.markets.MARKETS) > 1
+CODE = "de" if MULTI else crm.DEFAULT_MARKET
+BASE = f"/{CODE}" if MULTI else ""
+
+
+@pytest.fixture
+def app():
+    with crm.app.app_context():
+        yield crm.app
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    calls = []
+
+    def fake_send(to, subject, body, name, attachments=None, sender=None, headers=None, cc=None):
+        calls.append({"to": to, "subject": subject, "body": body, "headers": headers or {}})
+        crm._smtp_send.last_msgid = f"<lc{len(calls)}@33bots.de>"
+        return None
+    monkeypatch.setattr(crm, "_smtp_send", fake_send)
+    monkeypatch.setattr(crm, "_lc_sender", lambda cl: {"id": 1, "name": "Oliwier", "full_name": "Oliwier Latek",
+                                                        "email": f"o.latek@{crm.M(cl.market)['domain']}", "pwd": "x",
+                                                        "phone": ""})
+    return calls
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    prompts = []
+
+    def fake_tool(model, system, user_text, tool, max_tokens=4096):
+        prompts.append((system, user_text))
+        first = user_text.split("Ansprechpartner: ")[-1].split("\n")[0] if "Ansprechpartner: " in user_text else "?"
+        return {"subject": "Roboter für Ihren Messestand", "body": f"Guten Tag {first},\n\nkurz — Text.\n\nMit freundlichen Grüßen"}
+    monkeypatch.setattr(crm, "_ai_forced_tool", fake_tool)
+    monkeypatch.setattr(crm, "_ai_client", lambda: object())
+    return prompts
+
+
+def xlsx(rows):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for r in rows:
+        ws.append(r)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def make_list(name="Messe Leipzig", rows=None):
+    rows = rows or [
+        ["Firma", "Ansprechpartner", "E-Mail", "Telefon", "Stadt", "Notiz"],
+        ["Alpha GmbH", "Anna Schmidt", "anna@alpha-gmbh.de", "+49 151 1234567", "Leipzig", "Halle 3, Stand B12"],
+        ["Beta AG", "Bernd Müller", "BERND@beta-ag.de", "", "Berlin", ""],
+        ["Beta AG (doppelt)", "Bernd", "bernd@beta-ag.de", "", "", ""],
+        ["Noreply GmbH", "", "noreply@noreply-firma.de", "", "", ""],
+        ["Gamma KG", "Gerd", "", "", "", "Kontakt: gerd@gamma-kg.de"],
+        ["Ohne Mail", "Otto", "", "", "", ""],
+    ]
+    with crm.app.test_request_context(f"{BASE}/crm/listy"):
+        cl, counts = crm.create_contact_list(name, "liste.xlsx", xlsx(rows), "Wystawcy targów w Lipsku, robot na stoisko.",
+                                             crm.USERS[0]["id"], crm.USERS[0]["id"], market=CODE)
+    return cl, counts
+
+
+def test_import_finds_columns_and_skips(app):
+    lead = crm.Lead(company="Schon Kunde", contact_email="kunde@schon-kunde.de", stage="Nowy", market=CODE,
+                    assigned_to=crm.USERS[0]["id"])
+    crm.db.session.add(lead)
+    crm.db.session.commit()
+    cl, counts = make_list(rows=[
+        ["Firma", "Ansprechpartner", "E-Mail", "Telefon", "Stadt", "Notiz"],
+        ["Alpha GmbH", "Anna Schmidt", "anna@alpha-import.de", "+49 151 1234567", "Leipzig", "Halle 3"],
+        ["Beta AG", "Bernd Müller", "BERND@beta-import.de", "", "Berlin", ""],
+        ["Beta AG (doppelt)", "Bernd", "bernd@beta-import.de", "", "", ""],
+        ["Noreply GmbH", "", "noreply@noreply-import.de", "", "", ""],
+        ["Gamma KG", "Gerd", "", "", "", "Kontakt: gerd@gamma-import.de"],
+        ["Ohne Mail", "Otto", "", "", "", ""],
+        ["Kunde", "K", "kunde@schon-kunde.de", "", "", ""],
+    ])
+    assert counts == {"dodane": 3, "pominiete": 3, "powtorki": 1}
+    by = {c.email: c for c in cl.contacts}
+    a = by["anna@alpha-import.de"]
+    assert (a.name, a.company, a.phone, a.city, a.status) == ("Anna Schmidt", "Alpha GmbH", "+49 151 1234567", "Leipzig", "nowy")
+    assert a.row()["Notiz"] == "Halle 3" and json.loads(cl.columns)[0] == "Firma"
+    assert by["bernd@beta-import.de"].status == "nowy", "adres małymi literami, powtórka pominięta"
+    assert by["gerd@gamma-import.de"].status == "nowy", "adres znaleziony w innej kolumnie"
+    assert "automat" in by["noreply@noreply-import.de"].note
+    assert f"leadem #{lead.id}" in by["kunde@schon-kunde.de"].note
+    assert by[""].note == "brak poprawnego adresu e-mail"
+
+
+def test_import_csv_semicolon_cp1250(app):
+    data = "Imię i nazwisko;Firma;Adres e-mail\nŁukasz Żak;Źrebię sp. z o.o.;lukasz@zrebie-csv.pl\n".encode("cp1250")
+    with crm.app.test_request_context(f"{BASE}/crm/listy"):
+        cl, counts = crm.create_contact_list("CSV", "lista.csv", data, "", 1, 1, market=CODE)
+    c = cl.contacts[0]
+    assert counts["dodane"] == 1 and (c.name, c.company, c.email) == ("Łukasz Żak", "Źrebię sp. z o.o.", "lukasz@zrebie-csv.pl")
+    with pytest.raises(ValueError):
+        crm.create_contact_list("pusty", "x.csv", b"", "", 1, 1, market=CODE)
+    with pytest.raises(ValueError):
+        crm.create_contact_list("xls", "stary.xls", b"\xd0\xcf\x11\xe0", "", 1, 1, market=CODE)
+
+
+def test_claude_drafts_then_approve_and_queue_with_limits(app, claude, sent, monkeypatch):
+    cl, _ = make_list("Kolejka", rows=[
+        ["Firma", "Ansprechpartner", "E-Mail", "Notiz"],
+        ["Q1 GmbH", "Anna", "anna@q1-queue.de", "Stand A1"],
+        ["Q2 GmbH", "Bert", "bert@q2-queue.de", ""],
+        ["Q3 GmbH", "Cora", "cora@q3-queue.de", ""],
+        ["Q4 GmbH", "Dana", "dana@q4-queue.de", ""],
+    ])
+    res = crm.draft_contact_list(cl.id)
+    assert "napisał 4" in res["info"] and cl.id not in crm._LC_DRAFTING
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    assert all(c.status == "szkic" and c.subject for c in cl.contacts)
+    system, prompt = claude[0]
+    assert crm.M(CODE).get("ai_campaign", "PISZESZ PO POLSKU")[:15] in system and "nie wymyślaj faktów" in system
+    assert "Wystawcy targów w Lipsku" in prompt and "Notiz: Stand A1" in prompt and "Ansprechpartner: Anna" in prompt
+    assert "—" not in cl.contacts[0].body, "bez AI-owych myślników (human_text)"
+
+    c = crm.app.test_client()
+    c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "zatwierdz_wszystkie"})
+    c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "ustawienia", "rate": "5", "hour_from": "9", "hour_to": "17",
+                                               "daily_max": "2"})
+    r = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "start"})
+    assert r.status_code == 302
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    assert cl.status == "trwa" and all(x.status == "gotowy" for x in cl.contacts)
+
+    wed10 = datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: wed10)
+    monkeypatch.setattr(crm, "_lc_day_start_utc", lambda: datetime.utcnow() - timedelta(hours=1))
+    crm.contact_list_tick()
+    crm.contact_list_tick()  # odstęp 12 min jeszcze nie minął
+    assert len(sent) == 1 and sent[0]["to"] == "anna@q1-queue.de"
+    assert crm.M(CODE).get("campaign_footer", "").strip() in sent[0]["body"] and "List-Unsubscribe" in sent[0]["headers"]
+    for _ in range(3):  # odstęp minął, ale dzienny limit listy = 2
+        crm.db.session.get(crm.ContactList, cl.id).last_sent_at = datetime.utcnow() - timedelta(hours=1)
+        crm.db.session.commit()
+        crm.contact_list_tick()
+    assert len(sent) == 2, "najwyżej 2 dziennie z tej listy"
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: datetime(2026, 12, 19, 10, 0, tzinfo=timezone.utc))  # sobota
+    crm.db.session.get(crm.ContactList, cl.id).daily_max = 50
+    crm.db.session.commit()
+    crm.contact_list_tick()
+    assert len(sent) == 2, "w weekend kolejka stoi"
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: datetime(2026, 12, 16, 20, 0, tzinfo=timezone.utc))
+    crm.contact_list_tick()
+    assert len(sent) == 2, "poza godzinami listy kolejka stoi"
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: wed10)
+    for _ in range(4):
+        crm.db.session.get(crm.ContactList, cl.id).last_sent_at = datetime.utcnow() - timedelta(hours=1)
+        crm.db.session.commit()
+        crm.contact_list_tick()
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    assert len(sent) == 4 and cl.status == "koniec" and all(x.status == "wyslany" and x.message_id for x in cl.contacts)
+    assert len({s["to"] for s in sent}) == 4, "każdy adres najwyżej raz"
+
+
+def test_queue_sends_only_approved_and_pauses(app, claude, sent, monkeypatch):
+    cl, _ = make_list("Tylko zatwierdzone", rows=[["E-Mail", "Firma"], ["a@only-approved.de", "A"], ["b@only-approved.de", "B"]])
+    crm.draft_contact_list(cl.id)
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    cl.contacts[0].status = "gotowy"
+    cl.status = "trwa"
+    crm.db.session.commit()
+    monkeypatch.setattr(crm, "_warsaw_now", lambda: datetime(2026, 12, 16, 10, 0, tzinfo=timezone.utc))
+    monkeypatch.setattr(crm, "_lc_day_start_utc", lambda: datetime.utcnow() - timedelta(hours=1))
+    for _ in range(3):
+        crm.contact_list_tick()
+        crm.db.session.get(crm.ContactList, cl.id).last_sent_at = datetime.utcnow() - timedelta(hours=1)
+        crm.db.session.commit()
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    assert [s["to"] for s in sent] == ["a@only-approved.de"], "niezatwierdzony szkic nie wychodzi"
+    assert cl.status == "pauza", "czeka na zatwierdzenie reszty"
+
+
+def test_manual_send_edit_and_no_second_mail(app, claude, sent):
+    cl, _ = make_list("Ręcznie", rows=[["E-Mail", "Firma"], ["one@manual-send.de", "One"]])
+    other, _ = make_list("Druga lista", rows=[["E-Mail", "Firma"], ["one@manual-send.de", "One again"]])
+    ct = cl.contacts[0]
+    c = crm.app.test_client()
+    r = c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "wyslij", "subject": "Mein Betreff",
+                                                              "body": "Guten Tag,\r\nText.\r\n"})
+    assert r.status_code == 302
+    assert sent[-1]["subject"] == "Mein Betreff" and sent[-1]["body"].startswith("Guten Tag,\nText.")
+    crm.db.session.expire_all()
+    assert crm.db.session.get(crm.ListContact, ct.id).status == "wyslany"
+    o = crm.db.session.get(crm.ContactList, other.id).contacts[0]
+    r = c.post(f"{BASE}/crm/listy/{other.id}/k/{o.id}", data={"action": "wyslij", "subject": "X", "body": "Y"})
+    assert "err=" in r.headers["Location"] and len(sent) == 1, "ten adres dostał już mail z innej listy"
+    crm.db.session.expire_all()
+    assert "Ręcznie" in crm.db.session.get(crm.ListContact, o.id).note
+    r = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "usun"})
+    assert crm.db.session.get(crm.ContactList, cl.id) is not None, "lista z wysłanymi mailami zostaje"
+
+
+def test_reply_marks_contact_and_makes_lead(app, claude, sent):
+    cl, _ = make_list("Odpowiedzi", rows=[["Firma", "Ansprechpartner", "E-Mail", "Telefon", "Stadt"],
+                                         ["Reply GmbH", "Rita Reply", "rita@reply-gmbh.de", "+49 30 123", "Berlin"],
+                                         ["Nein GmbH", "Nils", "nils@nein-gmbh.de", "", ""]])
+    c = crm.app.test_client()
+    for ct in cl.contacts:
+        c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "wyslij", "subject": "Hallo", "body": "Text"})
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    rita, nils = cl.contacts
+    crm.db.session.add_all([
+        crm.MailMessage(mailbox="o.latek@33bots.de", market=CODE, folder="in", from_addr="Rita@Reply-GmbH.de",
+                        date=rita.sent_at + timedelta(hours=2), body_text="Ja, gerne! Rufen Sie mich an.", subject="Re: Hallo"),
+        crm.MailMessage(mailbox="o.latek@33bots.de", market=CODE, folder="in", from_addr="nils@nein-gmbh.de",
+                        date=nils.sent_at + timedelta(hours=1), body_text="NEIN danke", subject="Re: Hallo"),
+        crm.MailMessage(mailbox="o.latek@33bots.de", market=CODE, folder="in", from_addr="nils@nein-gmbh.de",
+                        date=nils.sent_at - timedelta(days=3), body_text="stary mail", subject="stary"),
+    ])
+    crm.db.session.commit()
+    assert crm.check_list_replies() == 2
+    crm.db.session.expire_all()
+    rita, nils = crm.db.session.get(crm.ContactList, cl.id).contacts
+    assert rita.status == "odpisal" and "gerne" in rita.reply_snippet and nils.note == "prosi, żeby więcej nie pisać"
+    assert crm.Notice.query.filter_by(kind="lista").count() >= 1
+    assert crm.check_list_replies() == 0, "odpowiedź liczy się raz"
+
+    r = c.post(f"{BASE}/crm/listy/{cl.id}/k/{rita.id}", data={"action": "lead"})
+    lead = crm.Lead.query.filter_by(contact_email="rita@reply-gmbh.de").one()
+    assert f"/crm/leads/{lead.id}" in r.headers["Location"]
+    assert (lead.company, lead.contact_name, lead.market, lead.source) == ("Reply GmbH", "Rita Reply", CODE, "Lista: Odpowiedzi")
+    notes = [a.notes for a in crm.Activity.query.filter_by(lead_id=lead.id).all()]
+    assert any("Temat: Hallo" in n for n in notes) and any("gerne" in n for n in notes)
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{rita.id}", data={"action": "lead"})
+    assert crm.Lead.query.filter_by(contact_email="rita@reply-gmbh.de").count() == 1, "drugi klik nie dubluje leada"
+
+
+def test_pages_upload_and_redraft(app, claude):
+    c = crm.app.test_client()
+    html = c.get(f"{BASE}/crm/listy").get_data(as_text=True)
+    assert "Nowa lista z pliku" in html
+    data = {"name": "Z formularza", "instruction": "Test", "sender": crm.USERS[0]["name"],
+            "file": (io.BytesIO(xlsx([["E-Mail", "Firma"], ["form@upload-test.de", "Upload GmbH"]])), "plik.xlsx")}
+    r = c.post(f"{BASE}/crm/listy", data=data, content_type="multipart/form-data")
+    assert r.status_code == 302 and "dodane=1" in r.headers["Location"]
+    cl = crm.ContactList.query.filter_by(name="Z formularza").one()
+    assert cl.market == CODE
+    page = c.get(r.headers["Location"]).get_data(as_text=True)
+    assert "Upload GmbH" in page and "Claude: napisz maile (1)" in page and "Wczytano: 1" in page
+    ct = cl.contacts[0]
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "popraw", "feedback": "krócej"})
+    crm.db.session.expire_all()
+    assert crm.db.session.get(crm.ListContact, ct.id).status == "szkic"
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "popraw", "feedback": "krócej"})
+    assert "POPRAW WEDŁUG UWAGI: krócej" in claude[-1][1]
+    bad = c.post(f"{BASE}/crm/listy", data={"name": "x", "file": (io.BytesIO(b""), "pusty.csv")},
+                 content_type="multipart/form-data")
+    assert bad.status_code == 200 and "wybierz plik" in bad.get_data(as_text=True)
+
+
+def test_no_send_from_mailbox_of_other_domain(app, claude, sent, monkeypatch):
+    """Lista niemiecka nie wyjdzie ze skrzynki .lt / .pl — bez skrzynki w domenie rynku CRM nic nie wysyła."""
+    monkeypatch.setattr(crm, "_lc_sender", lambda cl: {"id": 1, "name": "Oliwier", "email": "o.latek@inna-domena.example",
+                                                        "pwd": "x", "phone": ""})
+    cl, _ = make_list("Zła skrzynka", rows=[["E-Mail"], ["x@wrong-box.de"]])
+    ct = cl.contacts[0]
+    c = crm.app.test_client()
+    r = c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "wyslij", "subject": "S", "body": "B"})
+    assert "err=" in r.headers["Location"] and sent == []
+    crm.db.session.expire_all()
+    assert crm.db.session.get(crm.ListContact, ct.id).status == "szkic", "nic nie wyszło, szkic czeka"
+    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    assert "Brak skrzynki w domenie" in page
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "zatwierdz"})
+    html = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "start"}).get_data(as_text=True)
+    assert "Brak skrzynki w domenie" in html and crm.db.session.get(crm.ContactList, cl.id).status == "szkic"
+
+
+@pytest.mark.skipif(not MULTI, reason="tylko CRM z kilkoma rynkami")
+def test_list_is_per_market_and_in_nav(app):
+    cl, _ = make_list("Tylko DE", rows=[["E-Mail"], ["de@market-only.de"]])
+    c = crm.app.test_client()
+    assert c.get(f"/lt/crm/listy/{cl.id}").status_code == 404
+    assert "Tylko DE" not in c.get("/lt/crm/listy").get_data(as_text=True)
+    html = c.get(f"/de/crm/listy/{cl.id}").get_data(as_text=True)
+    assert "Tylko DE" in html and "Listy z Excela" in html and "Blitzkrieg" in html

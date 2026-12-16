@@ -9116,6 +9116,7 @@ _include("pracownicy_ai_zlecenia")
 _include("testy_produktow")
 _include("dashboard_miesiac")
 _include("zrodla_poczta")
+_include("listy_kontaktow")
 
 with app.app_context():
     db.create_all()

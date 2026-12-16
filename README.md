@@ -121,6 +121,30 @@ Nadawca maila do klienta: skrzynka opiekuna leada w domenie rynku (o.latek@33bot
 kontakt@ rynku podpisana jej imieniem. Umowa DE: osobny wzór (Customer Journey → ustawienia, przy włączonym
 rynku Niemcy), prawo niemieckie, kwota słownie po niemiecku, reverse charge.
 
+## Osobny adres dla Niemiec i Litwy (od 16.12.2026)
+
+Ten sam serwis, ta sama baza i to samo logowanie, ale rynek wynika z adresu:
+**`…/de/crm/`** — zawsze tylko Niemcy, **`…/lt/crm/`** — zawsze tylko Litwa. Pod takim adresem nie ma przełącznika
+rynku, wszystkie linki zostają w tym rynku, a lead z drugiego rynku otwiera się pod jego adresem. Można mieć LT i DE
+otwarte w dwóch kartach bez mieszania. Stary adres `…/crm/` z przełącznikiem działa jak dawniej.
+
+## 📇 Listy z Excela (Kampanie → Listy z Excela)
+
+Piszesz do ludzi z pliku (np. wystawcy targów) prosto z CRM, zamiast z Claude'a i Excela:
+
+1. Wgrywasz plik .xlsx albo CSV. CRM sam znajduje kolumny z e-mailem, osobą, firmą, telefonem i miastem, a cały wiersz
+   zachowuje dla Claude'a. Od razu pomija adresy, które już są leadami, dostały mail z innej listy, są automatami
+   (no-reply) albo powtarzają się w pliku (powód widać przy osobie).
+2. **✨ Claude: napisz maile** — osobny mail do każdej osoby w języku rynku (w DE po niemiecku, forma „Sie”), według
+   instrukcji listy i danych z wiersza. Przy każdym możesz poprawić tekst albo dać Claude'owi uwagę („krócej”).
+3. Sprawdzasz i **zatwierdzasz** (pojedynczo albo „Zatwierdź wszystkie sprawdzone”).
+4. Wysyłka: **✉️ Wyślij teraz** przy osobie albo **🚀 Start kolejki** — tylko zatwierdzone, powoli (domyślnie 5 na godzinę,
+   9–17, pon–pt, najwyżej 40 dziennie z listy i 60 ze wszystkich list, `LIST_DAILY_MAX`). Każdy adres dostaje najwyżej
+   jeden mail. Na końcu CRM dopisuje zdanie o wypisaniu się („NEIN”) i nagłówek List-Unsubscribe.
+5. Odpowiedź (mail od tej osoby w Poczcie) → status „odpisał(a)” i dzwonek 📇; **➕ Zrób leada** zakłada leada z historią.
+
+Maile idą ze skrzynki osoby w domenie rynku (`o.latek@33bots.de` itd.). Claude potrzebuje `ANTHROPIC_API_KEY`.
+
 ## Przeniesienie litewskich leadów z polskiego CRM
 
 `PL_DATABASE_URL`: jeśli polski CRM jest w innym projekcie Railway, skopiuj z jego Postgresa

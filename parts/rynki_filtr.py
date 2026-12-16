@@ -58,6 +58,9 @@ def _set_market_filter():
     lead_id = (request.view_args or {}).get("lead_id")
     if lead_id:  # link do leada z drugiego rynku — przełącz się na jego rynek
         other = all_markets(db.session.query(Lead.market).filter(Lead.id == lead_id)).scalar()
+        if other and other != code and market_prefix() and request.method == "GET" and other in markets.MARKETS:
+            # osobny adres rynku: lead z drugiego rynku otwiera się pod jego adresem (/lt/… ↔ /de/…), bez mieszania
+            return redirect(f"/{other}{request.full_path.rstrip('?')}")
         if other and other != code:
             g.market_force = other
             g.market_switched = other
@@ -85,4 +88,40 @@ def set_market(code):
 @app.context_processor
 def _inject_market():
     code = current_market()
-    return {"mkt": M(code), "mkt_code": code, "all_mkts": markets.MARKETS, "crm_brand": M(code)["brand"]}
+    return {"mkt": M(code), "mkt_code": code, "all_mkts": markets.MARKETS, "crm_brand": M(code)["brand"],
+            "mkt_prefix": market_prefix()}
+
+
+# ---------- osobny adres rynku: …/de/crm/… zawsze Niemcy, …/lt/crm/… zawsze Litwa ----------
+# Ta sama aplikacja, baza i logowanie — rynek wynika z adresu, nie z przełącznika. Prefiks trafia do SCRIPT_NAME,
+# więc wszystkie linki (url_for) i przekierowania zostają pod /de albo /lt; dwie karty przeglądarki (LT i DE)
+# nie mieszają się. Zapytania bez prefiksu wysłane ze strony pod /de (np. fetch('/crm/…') w JavaScripcie)
+# rozpoznajemy po nagłówku Referer (przeglądarka wysyła pełny adres tylko w obrębie CRM). Serwis z jednym
+# rynkiem (CRM PL) niczego nie zmienia.
+_PREFIX_RE = re.compile(r"^/([a-z]{2})(/.*)?$")
+_REFERER_PREFIX_RE = re.compile(r"^https?://[^/]+/([a-z]{2})(?:[/?#]|$)")
+
+
+class _MarketPrefixMiddleware:
+    def __init__(self, wsgi):
+        self.wsgi = wsgi
+
+    def __call__(self, environ, start_response):
+        if len(markets.MARKETS) > 1:
+            path = environ.get("PATH_INFO") or ""
+            m = _PREFIX_RE.match(path)
+            code = None
+            if m and m.group(1) in markets.MARKETS:
+                code = m.group(1)
+                environ["PATH_INFO"] = m.group(2) or "/"
+            elif path.startswith("/crm"):
+                ref = _REFERER_PREFIX_RE.match(environ.get("HTTP_REFERER") or "")
+                if ref and ref.group(1) in markets.MARKETS:
+                    code = ref.group(1)
+            if code:
+                environ["SCRIPT_NAME"] = (environ.get("SCRIPT_NAME") or "").rstrip("/") + "/" + code
+                environ["crm.market_prefix"] = code
+        return self.wsgi(environ, start_response)
+
+
+app.wsgi_app = _MarketPrefixMiddleware(app.wsgi_app)

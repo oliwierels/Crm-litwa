@@ -1,0 +1,77 @@
+{% extends "crm/base.html" %}
+{% block title %}Listy z Excela – {{ crm_brand }}{% endblock %}
+{% block page_title %}📇 Listy z Excela{% endblock %}
+
+{% block extra_head %}
+<style>
+.lc-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .lc-grid { grid-template-columns: minmax(0, 1fr); } }
+.lc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.lc-table th { text-align: left; font-size: 11.5px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.lc-table td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.lc-table a { color: inherit; text-decoration: none; font-weight: 600; }
+.lc-table a:hover { color: var(--accent); }
+.lc-hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.lc-err { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; margin-bottom: 14px; background: #ef444418;
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); color: var(--red); }
+.lc-form label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 10px 0 4px; }
+.lc-form textarea { min-height: 130px; }
+.lc-pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+.lc-pill.on { background: #22c55e22; color: var(--green); border-color: transparent; }
+.lc-pill.reply { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); border-color: transparent; }
+</style>
+{% endblock %}
+
+{% block content %}
+{% if error %}<div class="lc-err">{{ error }}</div>{% endif %}
+<div class="lc-grid">
+  <div class="panel">
+    <div class="panel-header"><i class="bi bi-person-lines-fill"></i> Twoje listy {{ mkt.flag }}</div>
+    <div class="panel-body">
+      {% if lists %}
+      <table class="lc-table">
+        <tr><th>Lista</th><th>Osób</th><th>Do sprawdzenia</th><th>Wysłane</th><th>Odpisali</th><th>Kolejka</th></tr>
+        {% for c in lists %}{% set s = stats[c.id] %}
+        <tr>
+          <td><a href="{{ url_for('crm_contact_list', lid=c.id) }}">{{ c.name }}</a>
+            <div class="lc-hint">{{ to_local(c.created_at).strftime('%d.%m.%Y') if c.created_at else '' }}{% if c.filename %} · {{ c.filename }}{% endif %}</div></td>
+          <td>{{ s.total - s.counts.pominiety }}{% if s.counts.pominiety %} <span class="lc-hint">(+{{ s.counts.pominiety }} pominiętych)</span>{% endif %}</td>
+          <td>{{ s.counts.szkic + s.counts.nowy }}</td>
+          <td>{{ s.counts.wyslany + s.counts.odpisal }}</td>
+          <td>{% if s.counts.odpisal %}<span class="lc-pill reply">↩️ {{ s.counts.odpisal }}</span>{% else %}0{% endif %}</td>
+          <td><span class="lc-pill {{ 'on' if c.status == 'trwa' }}">{{ {'szkic': 'nie ruszyła', 'trwa': '🚀 trwa', 'pauza': '⏸ pauza', 'koniec': '✅ koniec'}[c.status] }}</span></td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% else %}
+      <div class="lc-hint">Nie ma jeszcze żadnej listy. Wgraj plik obok — CRM sam znajdzie kolumny z e-mailem, osobą i firmą.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header"><i class="bi bi-upload"></i> Nowa lista z pliku</div>
+    <div class="panel-body">
+      <form method="post" enctype="multipart/form-data" class="lc-form">
+        <label>Plik Excel (.xlsx) albo CSV</label>
+        <input type="file" name="file" accept=".xlsx,.xlsm,.csv,.txt" required>
+        <label>Nazwa listy</label>
+        <input type="text" name="name" value="{{ form.get('name', '') }}" placeholder="np. Wystawcy Messe Leipzig 2027">
+        <label>Co i do kogo piszemy (dla Claude'a)</label>
+        <textarea name="instruction" placeholder="np. To wystawcy targów XYZ w Lipsku (marzec 2027). Proponujemy robota humanoidalnego Unitree G1 na ich stoisko: przyciąga ludzi, wita gości, rozmawia o firmie. Chcemy krótkiej rozmowy.">{{ form.get('instruction', '') }}</textarea>
+        <label>Od kogo (skrzynka {{ mkt.name|lower }})</label>
+        <select name="sender">
+          {% for u in users %}<option value="{{ u.name }}" {{ 'selected' if u.id == me.id }}>{{ u.full_name or u.name }}</option>{% endfor %}
+        </select>
+        <div style="margin-top:14px"><button class="btn btn-primary"><i class="bi bi-upload"></i> Wgraj listę</button></div>
+      </form>
+      <div class="lc-hint" style="margin-top:12px">
+        Nic nie wychodzi samo. Po wgraniu: <b>✨ Claude pisze</b> osobny mail do każdej osoby ({{ mkt.lang_in_pl }}) →
+        Ty <b>sprawdzasz i zatwierdzasz</b> → wysyłasz przyciskiem albo <b>kolejką</b> (powoli, w godzinach pracy).
+        Adresy, które są już leadami albo dostały mail z innej listy, CRM pomija sam.
+        {% if not ai_ready %}<br><b style="color:var(--red)">Brak ANTHROPIC_API_KEY — Claude nie napisze maili, możesz je wpisać sam.</b>{% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

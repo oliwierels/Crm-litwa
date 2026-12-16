@@ -1,0 +1,172 @@
+{% extends "crm/base.html" %}
+{% block title %}{{ cl.name }} – Listy z Excela{% endblock %}
+{% block page_title %}📇 {{ cl.name }}{% endblock %}
+{% block topbar_actions %}
+<a href="{{ url_for('crm_contact_lists') }}" class="btn btn-secondary btn-sm">← Listy</a>
+{% endblock %}
+
+{% block extra_head %}
+{% if st.drafting %}<meta http-equiv="refresh" content="6">{% endif %}
+<style>
+.lc-stats { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 14px; }
+.lc-stat b { display: block; font-size: 20px; }
+.lc-stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+.lc-msg { border-radius: var(--radius); padding: 10px 12px; font-size: 13px; margin-bottom: 14px; }
+.lc-msg.ok { background: #22c55e18; border: 1px solid #22c55e66; color: var(--green); }
+.lc-msg.err { background: #ef444418; border: 1px solid color-mix(in srgb, var(--red) 35%, transparent); color: var(--red); }
+.lc-hint { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.lc-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.lc-filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }
+.lc-filters a { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); text-decoration: none; }
+.lc-filters a.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.lc-item { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 8px; background: var(--panel); }
+.lc-item > summary { list-style: none; cursor: pointer; display: flex; gap: 8px; align-items: center; padding: 9px 12px; font-size: 13px; flex-wrap: wrap; }
+.lc-item > summary::-webkit-details-marker { display: none; }
+.lc-item[open] > summary { border-bottom: 1px solid var(--border); }
+.lc-body { padding: 12px; display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+@media (max-width: 1000px) { .lc-body { grid-template-columns: minmax(0, 1fr); } }
+.lc-body textarea { min-height: 230px; font-size: 13px; line-height: 1.5; }
+.lc-pre { white-space: pre-wrap; font-size: 13px; line-height: 1.5; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
+.lc-row { font-size: 12px; line-height: 1.55; background: var(--panel2); border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; max-height: 260px; overflow: auto; }
+.lc-row b { color: var(--muted); font-weight: 600; }
+.lc-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap; background: var(--panel2); color: var(--muted); border: 1px solid var(--border); }
+.s-szkic { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--yellow); border-color: transparent; }
+.s-gotowy { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); border-color: transparent; }
+.s-wyslany { background: #22c55e22; color: var(--green); border-color: transparent; }
+.s-odpisal { background: #22c55e; color: #fff; border-color: transparent; }
+.s-blad { background: #ef444422; color: var(--red); border-color: transparent; }
+.s-pominiety { text-decoration: line-through; }
+.lc-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.lc-settings { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.lc-settings label { font-size: 11.5px; color: var(--muted); display: block; margin-bottom: 3px; }
+.lc-settings input[type=number] { width: 80px; }
+</style>
+{% endblock %}
+
+{% macro badge(s) %}<span class="lc-badge s-{{ s }}">{{ statuses[s] }}</span>{% endmacro %}
+
+{% block content %}
+{% if msg %}<div class="lc-msg {{ msg[0] }}">{{ msg[1] }}</div>{% endif %}
+{% if sender_problem %}<div class="lc-msg err">⚠️ {{ sender_problem }}</div>{% endif %}
+{% if request.args.get('err') %}<div class="lc-msg err">Nie wysłano: {{ request.args.get('err') }}</div>{% endif %}
+{% if imported %}<div class="lc-msg ok">Wczytano: {{ imported.get('dodane', 0) }} osób{% if imported.get('pominiete') %}, pominięto {{ imported.pominiete }} (powód przy osobie){% endif %}{% if imported.get('powtorki') %}, powtórzone adresy w pliku: {{ imported.powtorki }}{% endif %}.</div>{% endif %}
+
+<div class="lc-stats">
+  <div class="lc-stat"><b>{{ st.total - st.counts.pominiety }}</b><span>osób</span></div>
+  <div class="lc-stat"><b>{{ st.counts.nowy }}</b><span>do napisania</span></div>
+  <div class="lc-stat"><b style="color:var(--yellow)">{{ st.counts.szkic }}</b><span>do sprawdzenia</span></div>
+  <div class="lc-stat"><b style="color:var(--accent)">{{ st.counts.gotowy }}</b><span>zatwierdzone</span></div>
+  <div class="lc-stat"><b style="color:var(--green)">{{ st.counts.wyslany + st.counts.odpisal }}</b><span>wysłane (dziś {{ st.today }})</span></div>
+  <div class="lc-stat"><b>{{ st.counts.odpisal }}</b><span>odpisali</span></div>
+  {% if st.counts.blad %}<div class="lc-stat"><b style="color:var(--red)">{{ st.counts.blad }}</b><span>błędy</span></div>{% endif %}
+</div>
+
+<div class="panel" style="margin-bottom:14px">
+  <div class="panel-body">
+    <div class="lc-hint" style="margin-bottom:10px">Od: <b>{{ sender.get('full_name') or sender.get('name') }} &lt;{{ sender.get('email', '') }}&gt;</b> · maile {{ mkt.lang_in_pl }}
+      · na końcu każdego CRM dopisuje: <i>{{ footer }}</i></div>
+    {% if st.drafting %}
+    <div class="lc-msg ok" style="margin-bottom:10px">✨ Claude pisze maile: {{ st.drafting.done }} z {{ st.drafting.total or '…' }} — strona odświeża się sama.</div>
+    {% endif %}
+    <form method="post" class="lc-bar">
+      {% if st.counts.nowy and not st.drafting %}
+      <button class="btn btn-primary" name="action" value="pisz" {{ 'disabled' if not ai_ready }}>✨ Claude: napisz maile ({{ st.counts.nowy }})</button>
+      {% endif %}
+      {% if st.counts.szkic %}
+      <button class="btn btn-secondary" name="action" value="zatwierdz_wszystkie"
+              onclick="return confirm('Zatwierdzić wszystkie {{ st.counts.szkic }} maili do sprawdzenia? Przeczytałeś je?')">✅ Zatwierdź wszystkie sprawdzone ({{ st.counts.szkic }})</button>
+      {% endif %}
+      <button class="btn btn-secondary" name="action" value="test">✉️ Test do mnie</button>
+      {% if cl.status != 'trwa' and st.counts.gotowy %}
+      <button class="btn btn-primary" name="action" value="start"
+              onclick="return confirm('Ruszyć z kolejką? {{ st.counts.gotowy }} zatwierdzonych maili, {{ cl.rate_per_hour }} na godzinę, {{ cl.hour_from }}:00–{{ cl.hour_to }}:00, pon–pt, najwyżej {{ cl.daily_max }} dziennie.')">
+        🚀 {{ 'Wznów kolejkę' if cl.status in ['pauza', 'koniec'] else 'Start kolejki' }}</button>
+      {% endif %}
+      {% if cl.status == 'trwa' %}<button class="btn btn-secondary" name="action" value="pauza">⏸ Pauza kolejki</button>{% endif %}
+      <span class="lc-hint">Kolejka: <b>{{ {'szkic': 'nie ruszyła', 'trwa': '🚀 trwa', 'pauza': '⏸ pauza', 'koniec': '✅ wszystko wysłane'}[cl.status] }}</b>
+        · {{ cl.rate_per_hour }}/h · {{ cl.hour_from }}:00–{{ cl.hour_to }}:00 pon–pt · do {{ cl.daily_max }} dziennie (ze wszystkich list do {{ daily_all }})</span>
+    </form>
+    <details>
+      <summary class="lc-hint" style="cursor:pointer">⚙️ Ustawienia listy (tempo, godziny, instrukcja dla Claude'a, nadawca)</summary>
+      <form method="post" style="margin-top:10px">
+        <input type="hidden" name="action" value="ustawienia">
+        <div class="lc-settings">
+          <div><label>Maili na godzinę (1–{{ max_rate }})</label><input type="number" name="rate" min="1" max="{{ max_rate }}" value="{{ cl.rate_per_hour }}"></div>
+          <div><label>Od godziny</label><input type="number" name="hour_from" min="0" max="23" value="{{ cl.hour_from }}"></div>
+          <div><label>Do godziny</label><input type="number" name="hour_to" min="1" max="24" value="{{ cl.hour_to }}"></div>
+          <div><label>Najwyżej dziennie</label><input type="number" name="daily_max" min="1" max="200" value="{{ cl.daily_max }}"></div>
+          <div><label>Nadawca</label><select name="sender">{% for u in users %}<option value="{{ u.name }}" {{ 'selected' if u.id == cl.sender_id }}>{{ u.full_name or u.name }}</option>{% endfor %}</select></div>
+        </div>
+        <label class="lc-hint" style="display:block;margin:10px 0 4px">Instrukcja dla Claude'a (dotyczy kolejnych maili)</label>
+        <textarea name="instruction" style="min-height:90px">{{ cl.instruction or '' }}</textarea>
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button class="btn btn-primary btn-sm">Zapisz ustawienia</button>
+        </div>
+      </form>
+      {% if not (st.counts.wyslany or st.counts.odpisal or st.counts.blad) %}
+      <form method="post" style="margin-top:8px"><button class="btn btn-danger btn-sm" name="action" value="usun"
+        onclick="return confirm('Usunąć listę z wszystkimi osobami i szkicami?')">🗑 Usuń listę</button></form>
+      {% endif %}
+    </details>
+  </div>
+</div>
+
+<div class="lc-filters">
+  <a href="{{ url_for('crm_contact_list', lid=cl.id) }}" class="{{ 'on' if not flt }}">Wszyscy ({{ st.total }})</a>
+  {% for k, label in statuses.items() if st.counts[k] %}
+  <a href="{{ url_for('crm_contact_list', lid=cl.id, f=k) }}" class="{{ 'on' if flt == k }}">{{ label }} ({{ st.counts[k] }})</a>
+  {% endfor %}
+</div>
+
+{% for ct in contacts %}
+<details class="lc-item" id="k{{ ct.id }}" {{ 'open' if (loop.first and ct.status == 'szkic') or request.args.get('open') == ct.id|string }}>
+  <summary>{{ badge(ct.status) }}
+    <b>{{ ct.company or ct.name or ct.email }}</b>
+    {% if ct.company and ct.name %}<span class="lc-hint">{{ ct.name }}</span>{% endif %}
+    <span class="lc-hint">{{ ct.email }}</span>
+    {% if ct.subject %}<span class="lc-hint" style="margin-left:auto;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">„{{ ct.subject }}”</span>{% endif %}
+  </summary>
+  <div class="lc-body">
+    <div>
+      {% if ct.note %}<div class="lc-hint" style="margin-bottom:6px;color:{{ 'var(--red)' if ct.status in ['blad', 'pominiety'] else 'var(--muted)' }}">{{ ct.note }}</div>{% endif %}
+      {% if ct.status in ['nowy', 'szkic', 'gotowy', 'blad'] %}
+      <form method="post" action="{{ url_for('crm_contact_list_item', lid=cl.id, cid=ct.id) }}">
+        <input type="hidden" name="f" value="{{ flt }}">
+        <input type="text" name="subject" value="{{ ct.subject or '' }}" placeholder="Temat" style="margin-bottom:6px">
+        <textarea name="body" placeholder="{{ 'Claude jeszcze nie napisał — kliknij „✨ Claude: napisz maile” albo wpisz sam.' if ct.status == 'nowy' }}">{{ ct.body or '' }}</textarea>
+        <div class="lc-actions">
+          <button class="btn btn-secondary btn-sm" name="action" value="zapisz">Zapisz</button>
+          {% if ct.status != 'gotowy' %}<button class="btn btn-primary btn-sm" name="action" value="zatwierdz">✅ Zatwierdź (do kolejki)</button>{% endif %}
+          <button class="btn btn-primary btn-sm" name="action" value="wyslij" onclick="return confirm('Wysłać teraz do {{ ct.email }}?')">✉️ Wyślij teraz</button>
+          <button class="btn btn-ghost btn-sm" name="action" value="pomin">Pomiń</button>
+        </div>
+      </form>
+      <form method="post" action="{{ url_for('crm_contact_list_item', lid=cl.id, cid=ct.id) }}" class="lc-actions">
+        <input type="hidden" name="f" value="{{ flt }}">
+        <input type="text" name="feedback" placeholder="Uwaga dla Claude'a, np. krócej, wspomnij o stoisku" style="flex:1;min-width:200px">
+        <button class="btn btn-secondary btn-sm" name="action" value="popraw" {{ 'disabled' if not ai_ready }}>✨ {{ 'Popraw' if ct.body else 'Napisz' }}</button>
+      </form>
+      {% else %}
+      {% if ct.subject %}<div class="lc-pre" style="margin-bottom:6px"><b>{{ ct.subject }}</b></div><div class="lc-pre">{{ ct.body }}</div>{% endif %}
+      {% if ct.sent_at and ct.status in ['wyslany', 'odpisal'] %}<div class="lc-hint" style="margin-top:6px">Wysłany {{ to_local(ct.sent_at).strftime('%d.%m.%Y %H:%M') }}</div>{% endif %}
+      {% if ct.status == 'odpisal' %}
+      <div class="lc-msg ok" style="margin:8px 0 0">↩️ Odpisał(a) {{ to_local(ct.replied_at).strftime('%d.%m %H:%M') if ct.replied_at else '' }}: {{ ct.reply_snippet }}</div>
+      {% endif %}
+      <form method="post" action="{{ url_for('crm_contact_list_item', lid=cl.id, cid=ct.id) }}" class="lc-actions">
+        <input type="hidden" name="f" value="{{ flt }}">
+        {% if ct.lead_id %}<a class="btn btn-secondary btn-sm" href="{{ url_for('crm_lead_detail', lead_id=ct.lead_id) }}">Karta leada →</a>
+        {% elif ct.status in ['wyslany', 'odpisal'] %}<button class="btn btn-primary btn-sm" name="action" value="lead">➕ Zrób leada</button>{% endif %}
+        {% if ct.status == 'pominiety' %}<button class="btn btn-ghost btn-sm" name="action" value="przywroc">Przywróć</button>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+    <div>
+      <div class="lc-hint" style="margin-bottom:4px">Dane z pliku</div>
+      <div class="lc-row">{% for k, v in ct.row().items() if v %}<div><b>{{ k }}:</b> {{ v }}</div>{% else %}<div>{{ ct.email }}</div>{% endfor %}</div>
+    </div>
+  </div>
+</details>
+{% else %}
+<div class="lc-hint">Brak osób w tym widoku.</div>
+{% endfor %}
+{% endblock %}

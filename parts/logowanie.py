@@ -101,7 +101,8 @@ def _require_login():
     if (request.headers.get("X-Requested-With") == "fetch" or request.is_json
             or request.path.startswith("/crm/api/") or "application/json" in request.headers.get("Accept", "")):
         return jsonify({"error": "Sesja wygasła — zaloguj się ponownie"}), 401
-    nxt = request.full_path.rstrip("?") if request.method == "GET" else url_for("crm_dashboard")
+    # request.script_root: osobny adres rynku (/de, /lt) — po zalogowaniu wracamy pod ten sam adres
+    nxt = request.script_root + request.full_path.rstrip("?") if request.method == "GET" else url_for("crm_dashboard")
     return redirect(url_for("crm_login", next=nxt))
 
 

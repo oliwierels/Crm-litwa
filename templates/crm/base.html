@@ -600,8 +600,16 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
     <span class="logo-icon"><i class="bi bi-robot"></i></span>
     {% if multi %}<span>33bots <span style="color:var(--muted)">{{ mkt_code|upper }}</span></span>{% else %}<span>RoboRent</span>{% endif %}
   </a>
-  {% if multi %}
-  <notr class="mkt-switch" title="Rynek: każdy ma swoje leady, maile i dokumenty w swoim języku">
+  {% if multi and mkt_prefix %}
+  {# osobny adres rynku (/de/crm/, /lt/crm/): bez przełącznika — drugi rynek otwiera się pod swoim adresem #}
+  <notr class="mkt-switch" title="Osobny adres: tu zawsze {{ mkt.name }}. Drugi rynek ma swój adres — można mieć oba otwarte w dwóch kartach.">
+    <a class="on" href="{{ url_for('crm_dashboard') }}">{{ mkt.flag }} {{ mkt.name }}</a>
+    {% for code, m in all_mkts.items() if code != mkt_code %}
+    <a href="/{{ code }}/crm/" target="_blank" rel="noopener">{{ m.flag }} {{ m.name }} ↗</a>
+    {% endfor %}
+  </notr>
+  {% elif multi %}
+  <notr class="mkt-switch" title="Rynek: każdy ma swoje leady, maile i dokumenty w swoim języku. Stałe adresy: /lt/crm/ i /de/crm/">
     {% for code, m in all_mkts.items() %}
     <a href="{{ url_for('set_market', code=code) }}" class="{{ 'on' if code == mkt_code }}">{{ m.flag }} {{ m.name }}</a>
     {% endfor %}
@@ -637,8 +645,11 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
       'Klienci, przy których trzeba teraz coś zrobić: umowa, przypomnienie, nowy dokument', [], ep.startswith('crm_journey')),
     ('kalendarz', 'Kalendarz', 'calendar3', url_for('crm_calendar'), 0, '', '', [], ep == 'crm_calendar'),
     ('logistyka', 'Logistyka', 'truck', url_for('crm_logistics'), 0, '', '', [], ep in ['crm_logistics', 'crm_operator_jobs', 'crm_job']),
-    ('kampanie', 'Kampanie', 'megaphone', url_for('crm_campaigns'), campaigns_running or 0, 'var(--green)', 'Trwające kampanie', [],
-      ep in ['crm_campaigns', 'crm_campaign', 'crm_campaign_new']),
+    ('kampanie', 'Kampanie', 'megaphone', url_for('crm_campaigns'), campaigns_running or 0, 'var(--green)', 'Trwające kampanie', ([
+        ('Blitzkrieg', url_for('crm_campaigns'), ep in ['crm_campaigns', 'crm_campaign', 'crm_campaign_new'], 0),
+        ('Listy z Excela', url_for('crm_contact_lists'), ep in ['crm_contact_lists', 'crm_contact_list'], 0),
+      ] if has_route('crm_contact_lists') else []),
+      ep in ['crm_campaigns', 'crm_campaign', 'crm_campaign_new', 'crm_contact_lists', 'crm_contact_list']),
   ] + ([
     ('testy', 'Testy produktów', 'clipboard-data', url_for('crm_product_tests'), product_tests_badge(), 'var(--yellow)',
       'Nowe zgłoszenia z testów produktów (formularze Meta) — jeszcze bez kontaktu', [], ep.startswith('crm_product_test')),
@@ -749,7 +760,7 @@ html:not([data-theme="dark"]) .theme-ico-light { display: inline; }
             {% if unread %}<button type="button" class="bell-readall" onclick="fetch('/crm/api/powiadomienia/przeczytane', {method: 'POST'}).then(() => location.reload())">oznacz jako przeczytane</button>{% endif %}</div>
           {% for n in feed %}
           <a class="bell-item ev-{{ n.kind }} {{ 'unread' if not n.read_at }}" href="{{ url_for('crm_notice_open', nid=n.id) }}">
-            <span class="bell-ico">{{ {'win': '🏆', 'blocked': '✅', 'lost': '⚠️', 'reply': '✉️', 'info': '🔄', 'produkt': '🧪'}.get(n.kind, '🔔') }}</span>
+            <span class="bell-ico">{{ {'win': '🏆', 'blocked': '✅', 'lost': '⚠️', 'reply': '✉️', 'info': '🔄', 'produkt': '🧪', 'lista': '📇'}.get(n.kind, '🔔') }}</span>
             <span><b>{{ n.title }}</b>{% if n.body %}<span class="bell-body">{{ n.body|truncate(140) }}</span>{% endif %}
               <span class="bell-when">{{ to_local(n.created_at).strftime('%d.%m %H:%M') if n.created_at else '' }}</span></span></a>
           {% endfor %}
