@@ -125,3 +125,17 @@ DROP TABLE contact_list_items;
 DROP TABLE contact_lists;
 DELETE FROM notices WHERE kind = 'lista';
 ```
+
+### Kolumna `contact_list_items.consent` (16.12.2026)
+
+`consent VARCHAR(200)` — zgoda na mail z rozmowy (kiedy, kanał, kto), np. „12.01, telefon (Bartek)”. Dodaje ją przy
+starcie `ALTER TABLE contact_list_items ADD COLUMN consent VARCHAR(200)` (tylko gdy tabela jest, a kolumny nie ma);
+dotychczasowe wiersze mają NULL. Na rynkach z `LIST_CONSENT_MARKETS` (domyślnie `de`) mail z listy nie wyjdzie, dopóki
+pole jest puste — ani przyciskiem, ani z kolejki. Wgranie kolejnej wersji pliku (Uzupełnij) i narzędzie konektora
+`contact_list_upsert` tylko dopisują i uzupełniają wiersze, niczego nie kasują; wpisanej w CRM zgody plik nie nadpisuje.
+
+Cofnięcie (najpierw poprzednia wersja kodu; zgody wpisane w CRM przepadną):
+
+```sql
+ALTER TABLE contact_list_items DROP COLUMN consent;
+```

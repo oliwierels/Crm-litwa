@@ -22,6 +22,7 @@ def app():
 
 @pytest.fixture
 def sent(monkeypatch):
+    monkeypatch.setenv("LIST_CONSENT_MARKETS", "")  # zgoda na mail ma własny test
     calls = []
 
     def fake_send(to, subject, body, name, attachments=None, sender=None, headers=None, cc=None):
@@ -89,7 +90,7 @@ def test_import_finds_columns_and_skips(app):
         ["Ohne Mail", "Otto", "", "", "", ""],
         ["Kunde", "K", "kunde@schon-kunde.de", "", "", ""],
     ])
-    assert counts == {"dodane": 3, "pominiete": 3, "powtorki": 1}
+    assert (counts["dodane"], counts["pominiete"], counts["powtorki"]) == (4, 2, 1)
     by = {c.email: c for c in cl.contacts}
     a = by["anna@alpha-import.de"]
     assert (a.name, a.company, a.phone, a.city, a.status) == ("Anna Schmidt", "Alpha GmbH", "+49 151 1234567", "Leipzig", "nowy")
@@ -98,7 +99,7 @@ def test_import_finds_columns_and_skips(app):
     assert by["gerd@gamma-import.de"].status == "nowy", "adres znaleziony w innej kolumnie"
     assert "automat" in by["noreply@noreply-import.de"].note
     assert f"leadem #{lead.id}" in by["kunde@schon-kunde.de"].note
-    assert by[""].note == "brak poprawnego adresu e-mail"
+    assert by[""].status == "nowy" and by[""].note.startswith("bez e-maila"), "firma bez adresu zostaje na liście"
 
 
 def test_import_csv_semicolon_cp1250(app):
@@ -348,3 +349,119 @@ def test_list_is_per_market_and_in_nav(app):
     assert "Tylko DE" not in c.get("/lt/crm/listy").get_data(as_text=True)
     html = c.get(f"/de/crm/listy/{cl.id}").get_data(as_text=True)
     assert "Tylko DE" in html and "Listy z Excela" in html and "Blitzkrieg" in html
+
+
+PARTNER_ROWS = [
+    ["Firma", "Typ", "Status", "Miasto", "Osoba kontaktowa", "Telefon", "E-mail", "LinkedIn", "Zgoda na mail (kiedy, kto)",
+     "Następny krok"],
+    ["Holtmann GmbH & Co. KG", "Messebau", "Do napisania", "Langenhagen", "Jörg Zeißig", None, None,
+     "https://www.linkedin.com/search/results/people/?keywords=Holtmann", None, "Zaproszenie LinkedIn"],
+    ["Messeprojekt GmbH", "Messebau", "Do napisania", "Leipzig", "Raimo Bunsen", None, None, None, None, "Zaproszenie"],
+    ["Stop GmbH", "Agentur", "Nie kontaktować", "Berlin", "Sam Stop", None, None, None, None, None],
+    ["Mit Zgoda GmbH", "Agentur", "Zgoda na mail", "Köln", "Zora Zgoda", None, "zora@mit-zgoda.de", None,
+     "12.01.2027, telefon (Bartek)", "Oferta mailem"],
+]
+
+
+def test_partner_sheet_import_and_growing_merge(app):
+    cl, counts = make_list("Partnerzy DE", rows=PARTNER_ROWS)
+    by = {c.company: c for c in cl.contacts}
+    assert counts["dodane"] == 3 and counts["pominiete"] == 1
+    assert by["Holtmann GmbH & Co. KG"].status == "nowy" and not by["Holtmann GmbH & Co. KG"].email
+    assert by["Stop GmbH"].status == "pominiety" and "Nie kontaktować" in by["Stop GmbH"].note
+    assert by["Mit Zgoda GmbH"].consent == "12.01.2027, telefon (Bartek)"
+    c = crm.app.test_client()
+    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    assert "bez e-maila" in page and 'href="https://www.linkedin.com/search/results/people/?keywords=Holtmann"' in page
+    assert "Claude: napisz maile (1)" in page, "Claude pisze tylko tam, gdzie jest adres"
+
+    # kolejna wersja arkusza: e-mail dla Holtmann, nowy krok, nowa firma, nowa kolumna — nikt nie znika
+    v2 = [PARTNER_ROWS[0] + ["Termin"],
+          ["Holtmann GmbH", "Messebau", "Rozmowa", "Langenhagen", "Jörg Zeißig", "+49 511 123", "j.zeissig@holtmann-test.de",
+           None, None, "Oferta po rozmowie", "2027-01-20"],
+          ["Neue Firma GmbH", "Messebau", "Do sprawdzenia", "Hamburg", "Nina Neu", None, None, None, None, None, None],
+          PARTNER_ROWS[2] + [None]]
+    r = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "uzupelnij", "file": (io.BytesIO(xlsx(v2)), "v2.xlsx")},
+               content_type="multipart/form-data")
+    html = r.get_data(as_text=True)
+    assert "1 nowych, 1 zaktualizowanych, 1 bez zmian" in html and "Nikogo nie usunięto" in html
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    by = {c.company: c for c in cl.contacts}
+    assert len(cl.contacts) == 5 and "Stop GmbH" in by and "Mit Zgoda GmbH" in by
+    h = by["Holtmann GmbH"]
+    assert h.email == "j.zeissig@holtmann-test.de" and h.phone == "+49 511 123" and h.note is None
+    assert h.row()["Następny krok"] == "Oferta po rozmowie" and h.row()["LinkedIn"].startswith("https://www.linkedin")
+    assert h.row()["Termin"] == "2027-01-20" and "Termin" in json.loads(cl.columns)
+
+
+def test_consent_required_for_list_market(app, claude, sent, monkeypatch):
+    monkeypatch.setenv("LIST_CONSENT_MARKETS", CODE)
+    cl, _ = make_list("Zgoda", rows=[["Firma", "E-Mail", "Zgoda na mail"],
+                                     ["Ja GmbH", "ja@zgoda-test.de", "10.01, Messe (Bartek)"],
+                                     ["Nein GmbH", "nein@zgoda-test.de", ""]])
+    crm.draft_contact_list(cl.id)
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    ja, nein = cl.contacts
+    assert "Zgoda na mail (z rozmowy" in claude[0][1] or "Zgoda na mail (z rozmowy" in claude[1][1]
+    c = crm.app.test_client()
+    r = c.post(f"{BASE}/crm/listy/{cl.id}/k/{nein.id}", data={"action": "wyslij"})
+    assert "err=" in r.headers["Location"] and sent == [], "bez zgody nic nie wychodzi"
+    r = c.post(f"{BASE}/crm/listy/{cl.id}/k/{nein.id}", data={"action": "zatwierdz"})
+    assert "err=" in r.headers["Location"]
+    html = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "zatwierdz_wszystkie"}).get_data(as_text=True)
+    assert "Zatwierdzono 1 maili" in html and "1 bez wpisanej zgody" in html
+    page = c.get(f"{BASE}/crm/listy/{cl.id}").get_data(as_text=True)
+    assert "wpisaną zgodą" in page and "✓ zgoda" in page
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{nein.id}", data={"action": "zapisz", "consent": "15.01, telefon (Oliwier)",
+                                                         "subject": nein.subject, "body": nein.body})
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{nein.id}", data={"action": "wyslij"})
+    assert [x["to"] for x in sent] == ["nein@zgoda-test.de"], "po wpisaniu zgody mail wychodzi"
+
+
+def test_manual_add_edit_data_and_search(app):
+    cl, _ = make_list("Ręczna", rows=[["Firma", "E-Mail"], ["Erste GmbH", "erste@manual-add.de"]])
+    c = crm.app.test_client()
+    html = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "dodaj", "company": "Zweite GmbH", "name": "Zoe Zwei",
+                                                     "fields": "Typ: Messebau\nNastępny krok: LinkedIn"}).get_data(as_text=True)
+    assert "Dodano do listy" in html
+    html = c.post(f"{BASE}/crm/listy/{cl.id}", data={"action": "dodaj", "company": "Zweite GmbH",
+                                                     "email": "zoe@zweite-add.de"}).get_data(as_text=True)
+    assert "już była" in html
+    crm.db.session.expire_all()
+    cl = crm.db.session.get(crm.ContactList, cl.id)
+    z = [x for x in cl.contacts if x.company == "Zweite GmbH"]
+    assert len(z) == 1 and z[0].email == "zoe@zweite-add.de" and z[0].row()["Typ"] == "Messebau"
+    c.post(f"{BASE}/crm/listy/{cl.id}/k/{z[0].id}", data={"action": "dane", "fields": "Typ: Agentur\nStatus: Rozmowa\nNowe pole: x",
+                                                          "consent": "dziś, telefon"})
+    crm.db.session.expire_all()
+    z = crm.db.session.get(crm.ListContact, z[0].id)
+    assert z.row() == {"Typ": "Agentur", "Status": "Rozmowa", "Nowe pole": "x"} and z.consent == "dziś, telefon"
+    page = c.get(f"{BASE}/crm/listy/{cl.id}?q=agentur").get_data(as_text=True)
+    assert "Zweite GmbH" in page and "Erste GmbH" not in page
+
+
+def test_connector_tools_grow_the_list(app, monkeypatch):
+    out = json.loads(crm._assistant_execute("contact_list_upsert", {
+        "list_name": "Z czatu", "market": CODE, "instruction": "Partnerzy",
+        "contacts": [{"company": "Chat Eins GmbH", "name": "Anna Eins", "fields": {"Typ": "Messebau", "LinkedIn": "https://x.example/a"}},
+                     {"company": "Chat Zwei GmbH", "email": "zwei@chat-tool.de", "consent": "03.02, telefon"},
+                     {"company": "Chat Stop GmbH", "status": "Nie kontaktować"}]}, crm.USERS[0])[0])
+    assert (out["dodane"], out["pominiete"]) == (2, 1) and out["lista"]["rynek"] == CODE and "Nic nie zostało wysłane" in out["info"]
+    lid = out["lista"]["id"]
+    out = json.loads(crm._assistant_execute("contact_list_upsert", {
+        "list_name": "Z czatu", "market": CODE,
+        "contacts": [{"company": "Chat Eins GmbH", "email": "anna@chat-eins.de", "fields": {"Następny krok": "Telefon"}},
+                     {"company": "Chat Drei GmbH"}]}, crm.USERS[0])[0])
+    assert (out["dodane"], out["zaktualizowane"], out["lista"]["id"]) == (1, 1, lid), "ta sama lista po nazwie"
+    lists = json.loads(crm._assistant_execute("contact_lists", {"market": CODE}, crm.USERS[0])[0])
+    assert any(x["id"] == lid and x["osob"] == 4 for x in lists["listy"])
+    one = json.loads(crm._assistant_execute("contact_lists", {"list_id": lid, "query": "eins"}, crm.USERS[0])[0])
+    k = one["kontakty"][0]
+    assert one["razem"] == 1 and k["email"] == "anna@chat-eins.de" and k["pola"]["Typ"] == "Messebau"
+    assert k["pola"]["Następny krok"] == "Telefon"
+    if MULTI:
+        err = crm.contact_list_upsert_tool({"list_name": "Bez rynku", "contacts": [{"company": "X"}]}, crm.USERS[0])
+        assert "market" in err["error"]
+    assert any(t["name"] == "contact_list_upsert" for t in crm._mcp_tools_payload())

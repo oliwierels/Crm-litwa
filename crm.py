@@ -3637,6 +3637,45 @@ ASSISTANT_TOOLS = [
         "input_schema": {"type": "object", "properties": {}, "required": []},
     },
     {
+        "name": "contact_lists",
+        "description": "Listy z Excela (Kampanie → Listy z Excela): bez list_id — wszystkie listy z liczbami; z list_id — osoby / "
+                       "firmy tej listy z polami z pliku (np. Status, Następny krok, LinkedIn), statusem maila, zgodą na mail "
+                       "i odpowiedzią. Filtry: status (nowy, szkic, gotowy, wyslany, odpisal, blad, pominiety), query. Tylko odczyt.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "list_id": {"type": "integer"},
+                "market": {"type": "string", "description": "de / lt / pl — tylko listy tego rynku"},
+                "status": {"type": "string"},
+                "query": {"type": "string", "description": "słowa z firmy, osoby, e-maila albo pól"},
+                "offset": {"type": "integer"},
+                "limit": {"type": "integer", "description": "domyślnie 100, najwyżej 200"},
+            },
+            "required": [],
+        },
+    },
+    {
+        "name": "contact_list_upsert",
+        "description": "Dopisuje albo aktualizuje firmy / osoby na liście z Excela w CRM — lista rośnie z czasem. Ta sama osoba "
+                       "(e-mail, a bez e-maila ta sama firma) jest aktualizowana, nowa — dopisana; niczego nie usuwa i NIC "
+                       "NIE WYSYŁA. Podaj list_id albo list_name (nowa lista: też market, np. de). Każda osoba: company, name, "
+                       "email, phone, city, consent (zgoda na mail: kiedy, kto — w Niemczech bez niej mail nie wyjdzie), "
+                       "status (np. Do napisania, Rozmowa, Nie kontaktować — ten ostatni wyklucza osobę) i fields — dowolne "
+                       "dodatkowe kolumny (np. {\"Typ\": \"Messebau\", \"LinkedIn\": \"https://…\", \"Następny krok\": \"…\"}).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "list_id": {"type": "integer"},
+                "list_name": {"type": "string"},
+                "market": {"type": "string", "description": "rynek nowej listy: de / lt / pl"},
+                "instruction": {"type": "string", "description": "nowa lista: o czym i do kogo piszemy (dla Claude'a w CRM)"},
+                "contacts": {"type": "array", "items": {"type": "object"},
+                             "description": "[{company, name, email, phone, city, consent, status, fields: {kolumna: wartość}}]"},
+            },
+            "required": ["contacts"],
+        },
+    },
+    {
         "name": "lead_source_audit",
         "description": "Skąd są leady BEZ ŹRÓDŁA — przeszukuje wszystkie podpięte skrzynki (kontakt@, osobiste, litewskie; "
                        "Odebrane i Wysłane, tylko odczyt) po adresie, domenie, telefonie, nazwie firmy i osobie, i mówi, kto "
@@ -4277,6 +4316,10 @@ def _assistant_execute(name, inp, user):
             "note": "wg obecnego etapu leada i daty, kiedy na niego trafił",
         }, ensure_ascii=False), None
 
+    if name == "contact_lists":  # parts/listy_kontaktow.py
+        return json.dumps(contact_lists_tool(inp, user), ensure_ascii=False, default=str), None
+    if name == "contact_list_upsert":
+        return json.dumps(contact_list_upsert_tool(inp, user), ensure_ascii=False, default=str), None
     if name == "lead_source_audit":  # parts/zrodla_poczta.py
         return json.dumps(lead_source_audit_tool(inp, user), ensure_ascii=False, default=str), None
     if name == "offer_audit":

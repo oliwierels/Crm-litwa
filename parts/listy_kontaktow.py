@@ -4,7 +4,10 @@
 #
 # 1. Wgrywasz Excel (.xlsx) albo CSV. CRM sam znajduje kolumny z e-mailem, osobą, firmą i telefonem, a cały wiersz
 #    zachowuje (Claude z niego korzysta). Od razu pomija adresy, które są już leadami, dostały mail z innej listy,
-#    są automatami (no-reply) albo powtarzają się w pliku — z powodem przy osobie.
+#    są automatami (no-reply), powtarzają się w pliku albo mają w pliku status „Nie kontaktować” — z powodem.
+#    Firmy bez adresu zostają na liście („bez e-maila”) — adres i zgodę dopisuje się w CRM.
+#    Niemcy (LIST_CONSENT_MARKETS, domyślnie „de”): mail tylko do osoby z wpisaną zgodą (kiedy, kto) — w pliku
+#    kolumna „Zgoda na mail” albo pole przy osobie w CRM. Bez zgody nic nie wychodzi, kolejka ją pomija.
 # 2. Claude pisze KAŻDEMU osobny mail w języku rynku listy (Niemcy: po niemiecku, forma „Sie”), według instrukcji
 #    zespołu i danych z wiersza. Nic nie wymyśla ponad dane.
 # 3. Ty sprawdzasz, poprawiasz i zatwierdzasz. Nic nie wychodzi samo: albo „Wyślij” przy osobie, albo kolejka po
@@ -43,7 +46,11 @@ _LC_HEADS = {
                 "aussteller", "wystawca", "įmonė", "imone", "company name"),
     "phone": ("telefon", "tel", "tel.", "phone", "telefonnummer", "handy", "mobil", "mobile", "telefono numeris"),
     "city": ("miasto", "stadt", "city", "ort", "miestas"),
+    "consent": ("zgoda", "zgoda na mail", "einwilligung", "consent", "opt-in", "optin", "sutikimas"),
+    "status": ("status", "stan"),
 }
+_LC_DO_NOT_CONTACT = re.compile(r"(?i)nie kontaktowa|nie zainteresowan|nicht kontaktieren|kein interesse|abgelehnt|"
+                                r"do not contact|unsubscribed|wypisan")
 
 
 class ContactList(db.Model):
@@ -79,6 +86,7 @@ class ListContact(db.Model):
     company = db.Column(db.String(200))
     phone = db.Column(db.String(60))
     city = db.Column(db.String(120))
+    consent = db.Column(db.String(200))  # zgoda na mail: kiedy i kto (Niemcy: bez niej nic nie wychodzi)
     data = db.Column(db.Text)  # JSON: cały wiersz z pliku {kolumna: wartość}
     status = db.Column(db.String(20), nullable=False, default="nowy")  # LC_STATUSES
     subject = db.Column(db.String(300))
@@ -97,6 +105,37 @@ class ListContact(db.Model):
             return json.loads(self.data or "{}")
         except ValueError:
             return {}
+
+
+def _lc_ensure_columns():
+    """Kolumny dodane po pierwszym wdrożeniu tabel (docs/MIGRACJE.md) — tylko ADD COLUMN, nic nie usuwa."""
+    insp = db.inspect(db.engine)
+    if "contact_list_items" not in insp.get_table_names():
+        return  # nowa baza — db.create_all() założy tabelę od razu ze wszystkimi kolumnami
+    cols = {c["name"] for c in insp.get_columns("contact_list_items")}
+    with db.engine.begin() as conn:
+        if "consent" not in cols:
+            conn.exec_driver_sql("ALTER TABLE contact_list_items ADD COLUMN consent VARCHAR(200)")
+
+
+with app.app_context():
+    try:
+        _lc_ensure_columns()
+    except Exception:  # baza chwilowo niedostępna — db.create_all niżej i tak zgłosi problem
+        app.logger.exception("listy_kontaktow: kolumny")
+
+
+def lc_needs_consent(cl):
+    """Na tym rynku mail z listy wychodzi tylko po zgodzie (Niemcy: § 7 UWG — zasady zespołu)."""
+    codes = {c.strip().lower() for c in os.environ.get("LIST_CONSENT_MARKETS", "de").split(",") if c.strip()}
+    return (cl.market or "").lower() in codes
+
+
+def lc_consent_problem(cl, ct):
+    if lc_needs_consent(cl) and not (ct.consent or "").strip():
+        return ("brak zgody na mail — w Niemczech piszemy dopiero po zgodzie (np. z rozmowy). Wpisz przy osobie, "
+                "kiedy i kto ją dał.")
+    return None
 
 
 # ---------- wczytanie pliku ----------
@@ -159,7 +198,7 @@ def _lc_find_columns(header, rows):
     """{rola: numer kolumny} po nagłówkach; e-mail także po zawartości (kolumna, w której są adresy)."""
     heads = [_lc_norm(h) for h in header]
     found = {}
-    for role in ("email", "company", "first", "last", "name", "phone", "city"):
+    for role in ("email", "company", "first", "last", "name", "phone", "city", "consent", "status"):
         for i, h in enumerate(heads):
             if i in found.values() or not h:
                 continue
@@ -195,7 +234,8 @@ def _lc_parse(filename, data):
             email = next((e for e in (_lc_email_in(c) for c in r) if e), "")
         name = get("name") or " ".join(x for x in (get("first"), get("last")) if x)
         out.append({"email": email[:200], "name": name[:200], "company": (get("company") or "")[:200],
-                    "phone": (get("phone") or "")[:60], "city": (get("city") or "")[:120], "row": rec})
+                    "phone": (get("phone") or "")[:60], "city": (get("city") or "")[:120],
+                    "consent": (get("consent") or "")[:200], "status": get("status") or "", "row": rec})
     return header, out
 
 
@@ -230,8 +270,91 @@ def lc_skip_reason(email, exclude_id=None):
     return None
 
 
-def create_contact_list(name, filename, data, instruction, sender_id, user_id, market=None):
-    """Nowa lista z pliku. Zwraca (lista, liczby) albo rzuca ValueError z opisem po polsku."""
+def _lc_company_key(text):
+    """Nazwa firmy do porównań: bez wielkości liter, znaków i formy prawnej („Alpha GmbH” = „alpha”)."""
+    t = _LC_LEGAL_TAIL.sub("", str(text or "").lower())
+    return re.sub(r"[^0-9a-ząćęłńóśźżäöüßėįųūšž]+", " ", t).strip()
+
+
+_LC_LEGAL_TAIL = re.compile(r"(?i)[\s,]+(gmbh\s*&\s*co\.?\s*kg|gmbh|ag|kg|ug|e\.?\s*k\.?|mbh|sp\.?\s*z\s*o\.?\s*o\.?|s\.?\s*a\.?|uab)\b.*$")
+_LC_FIELDS = ("email", "name", "company", "phone", "city")
+
+
+def _lc_status_skip(status):
+    return f"w pliku: „{status[:80]}”" if status and _LC_DO_NOT_CONTACT.search(status) else None
+
+
+def upsert_list_contacts(cl, rows, header=None):
+    """Dokłada wiersze do listy, której przybywa: ta sama osoba (e-mail, a bez e-maila ta sama firma) jest
+    aktualizowana, nowa — dopisana. Niczego nie usuwa i niczego nie wysyła; stan z CRM (szkic, wysyłka, zgoda
+    wpisana w CRM) zostaje. Nowe kolumny pliku dochodzą do listy. Zwraca liczby."""
+    counts = {"dodane": 0, "zaktualizowane": 0, "bez_zmian": 0, "pominiete": 0, "powtorki": 0}
+    cols = json.loads(cl.columns or "[]")
+    for h in header or []:
+        if h and h not in cols:
+            cols.append(h)
+    cl.columns = json.dumps(cols, ensure_ascii=False)
+    by_email, by_company = {}, {}
+    for c in cl.contacts:
+        if c.email:
+            by_email[c.email.lower()] = c
+        if _lc_company_key(c.company):
+            by_company.setdefault(_lc_company_key(c.company), c)
+    touched = set()
+    for r in rows:
+        email = (r.get("email") or "").lower()
+        ckey = _lc_company_key(r.get("company"))
+        ct = by_email.get(email) if email else None
+        if ct is None and ckey and ckey in by_company:
+            cand = by_company[ckey]
+            if not email or not cand.email:  # bez e-maila (po którejś stronie) — ta sama firma to ta sama pozycja
+                ct = cand
+        if ct is not None and ct.id in touched and email and ct.email == email:
+            counts["powtorki"] += 1
+            continue
+        if ct is None:
+            reason = _lc_status_skip(r.get("status")) or (lc_skip_reason(email) if email else None)
+            ct = ListContact(list_id=cl.id, email=email, name=(r.get("name") or "")[:200], company=(r.get("company") or "")[:200],
+                             phone=(r.get("phone") or "")[:60], city=(r.get("city") or "")[:120],
+                             consent=(r.get("consent") or "")[:200] or None,
+                             data=json.dumps(r.get("row") or {}, ensure_ascii=False),
+                             status="pominiety" if reason else "nowy",
+                             note=reason or (None if email else "bez e-maila — dopisz adres, gdy go zdobędziesz"))
+            cl.contacts.append(ct)
+            db.session.flush()
+            counts["pominiete" if reason else "dodane"] += 1
+        else:
+            before = (ct.email, ct.name, ct.company, ct.phone, ct.city, ct.consent, ct.data, ct.status)
+            for f in ("name", "company", "phone", "city"):
+                val = (r.get(f) or "").strip()
+                if val:
+                    setattr(ct, f, val[:{"name": 200, "company": 200, "phone": 60, "city": 120}[f]])
+            if email and not ct.email:
+                reason = lc_skip_reason(email, exclude_id=ct.id)
+                ct.email = email
+                if reason and ct.status in ("nowy", "szkic", "gotowy", "blad"):
+                    ct.status, ct.note = "pominiety", reason
+                elif ct.note and ct.note.startswith("bez e-maila"):
+                    ct.note = None
+            if (r.get("consent") or "").strip() and not (ct.consent or "").strip():
+                ct.consent = r["consent"].strip()[:200]  # zgody wpisanej w CRM plik nie nadpisuje
+            row = ct.row()
+            row.update({k: v for k, v in (r.get("row") or {}).items() if v not in (None, "")})
+            ct.data = json.dumps(row, ensure_ascii=False)
+            skip = _lc_status_skip(r.get("status"))
+            if skip and ct.status in ("nowy", "szkic", "gotowy", "blad"):
+                ct.status, ct.note = "pominiety", skip
+            after = (ct.email, ct.name, ct.company, ct.phone, ct.city, ct.consent, ct.data, ct.status)
+            counts["zaktualizowane" if after != before else "bez_zmian"] += 1
+        touched.add(ct.id)
+        if ct.email:
+            by_email[ct.email.lower()] = ct
+        if _lc_company_key(ct.company):
+            by_company.setdefault(_lc_company_key(ct.company), ct)
+    return counts
+
+
+def _lc_read_upload(filename, data):
     if not data:
         raise ValueError("wybierz plik Excel (.xlsx) albo CSV")
     if len(data) > LC_MAX_FILE:
@@ -239,24 +362,51 @@ def create_contact_list(name, filename, data, instruction, sender_id, user_id, m
     header, rows = _lc_parse(filename, data)
     if not rows:
         raise ValueError("w pliku nie ma wierszy pod nagłówkiem")
+    return header, rows
+
+
+def create_contact_list(name, filename, data, instruction, sender_id, user_id, market=None):
+    """Nowa lista z pliku. Zwraca (lista, liczby) albo rzuca ValueError z opisem po polsku."""
+    header, rows = _lc_read_upload(filename, data)
     cl = ContactList(name=(name or filename or "Lista").strip()[:200], market=market or current_market(),
                      sender_id=sender_id, instruction=(instruction or "").strip()[:4000],
                      columns=json.dumps(header, ensure_ascii=False), filename=(filename or "")[:200], created_by=user_id)
     db.session.add(cl)
     db.session.flush()
-    seen, counts = set(), {"dodane": 0, "pominiete": 0, "powtorki": 0}
-    for r in rows:
-        if r["email"] and r["email"] in seen:
-            counts["powtorki"] += 1
-            continue
-        seen.add(r["email"])
-        reason = lc_skip_reason(r["email"])
-        db.session.add(ListContact(list_id=cl.id, email=r["email"], name=r["name"], company=r["company"], phone=r["phone"],
-                                   city=r["city"], data=json.dumps(r["row"], ensure_ascii=False),
-                                   status="pominiety" if reason else "nowy", note=reason))
-        counts["pominiete" if reason else "dodane"] += 1
+    counts = upsert_list_contacts(cl, rows, header)
     db.session.commit()
     return cl, counts
+
+
+def merge_contact_list_file(cl, filename, data):
+    """Kolejna wersja pliku do istniejącej listy (lista rośnie): nowe osoby dochodzą, znane są aktualizowane."""
+    header, rows = _lc_read_upload(filename, data)
+    counts = upsert_list_contacts(cl, rows, header)
+    cl.filename = (filename or cl.filename or "")[:200]
+    db.session.commit()
+    return counts
+
+
+def parse_fields_text(text):
+    """„Kolumna: wartość” — jedna na linię (pola własne osoby w CRM)."""
+    out = {}
+    for line in str(text or "").splitlines():
+        if ":" in line:
+            k, v = line.split(":", 1)
+            if k.strip():
+                out[k.strip()[:80]] = v.strip()[:500]
+    return out
+
+
+def contact_row_from_fields(fields):
+    """Wiersz z pól (np. od Claude'a z konektora albo z ręcznego dodania) — tak samo jak wiersz z pliku."""
+    header = list(fields)
+    cols = _lc_find_columns(header, [[fields[h] for h in header]])
+    get = lambda role: (str(fields[header[cols[role]]]) if role in cols else "")  # noqa: E731
+    email = _lc_email_in(get("email")) or next((e for e in (_lc_email_in(str(v)) for v in fields.values()) if e), "")
+    name = get("name") or " ".join(x for x in (get("first"), get("last")) if x)
+    return {"email": email, "name": name, "company": get("company"), "phone": get("phone"), "city": get("city"),
+            "consent": get("consent"), "status": get("status"), "row": {k: str(v) for k, v in fields.items() if v not in (None, "")}}
 
 
 # ---------- Claude pisze ----------
@@ -315,6 +465,8 @@ def _lc_system(cl):
 def _lc_prompt(cl, ct, feedback=None):
     row = ct.row()
     lines = [f"{k}: {v}" for k, v in row.items() if v]
+    if (ct.consent or "").strip():
+        lines.append(f"Zgoda na mail (z rozmowy — nawiąż do niej): {ct.consent}")
     text = (f"INSTRUKCJA ZESPOŁU:\n{cl.instruction or '(brak — napisz krótką propozycję robota na ich wydarzenie)'}\n\n"
             "DANE OSOBY Z PLIKU:\n" + ("\n".join(lines) or f"e-mail: {ct.email}"))
     if feedback:
@@ -348,8 +500,8 @@ def draft_contact_list(list_id, contact_ids=None, feedback=None):
         if contact_ids:
             q = q.filter(ListContact.id.in_(contact_ids), ListContact.status.in_(("nowy", "szkic", "gotowy", "blad")))
         else:
-            q = q.filter(ListContact.status == "nowy")
-        todo = q.order_by(ListContact.id).all()
+            q = q.filter(ListContact.status == "nowy", ListContact.email != "")
+        todo = [ct for ct in q.order_by(ListContact.id).all() if ct.email]
         state["total"] = len(todo)
         for ct in todo:
             try:
@@ -377,6 +529,11 @@ def lc_send(cl, ct):
         return "ta osoba nie czeka na wysyłkę"
     if not (ct.subject or "").strip() or not (ct.body or "").strip():
         return "brak tematu albo treści"
+    if not EMAIL_RE.match(ct.email or ""):
+        return "brak adresu e-mail — dopisz go przy osobie"
+    consent = lc_consent_problem(cl, ct)
+    if consent:
+        return consent
     reason = lc_skip_reason(ct.email, exclude_id=ct.id)
     if reason:
         ct.status, ct.note = "pominiety", reason
@@ -462,7 +619,8 @@ def contact_list_tick():
                 continue
             if ListContact.query.filter_by(list_id=cl.id, status="wysylanie").count():
                 continue  # trwa wysyłka (np. „Wyślij teraz”) — kolejka czeka
-            ct = ListContact.query.filter_by(list_id=cl.id, status="gotowy").order_by(ListContact.id).first()
+            ct = next((x for x in ListContact.query.filter_by(list_id=cl.id, status="gotowy").order_by(ListContact.id)
+                       if not lc_consent_problem(cl, x) and EMAIL_RE.match(x.email or "")), None)
             if ct is None:
                 waiting = ListContact.query.filter(ListContact.list_id == cl.id,
                                                    ListContact.status.in_(("nowy", "szkic", "wysylanie"))).count()
@@ -574,7 +732,11 @@ def contact_list_stats(cl):
     for ct in cl.contacts:
         counts[ct.status] = counts.get(ct.status, 0) + 1
     return {"counts": counts, "total": len(cl.contacts), "drafting": _LC_DRAFTING.get(cl.id),
-            "today": lc_sent_today(cl.id)}
+            "today": lc_sent_today(cl.id),
+            "draftable": sum(1 for ct in cl.contacts if ct.status == "nowy" and ct.email),
+            "no_email": sum(1 for ct in cl.contacts if ct.status not in ("pominiety",) and not ct.email),
+            "needs_consent": lc_needs_consent(cl),
+            "with_consent": sum(1 for ct in cl.contacts if (ct.consent or "").strip())}
 
 
 @app.route("/crm/listy", methods=["GET", "POST"])
@@ -621,15 +783,18 @@ def crm_contact_list(lid):
                 _start_job("Claude pisze maile z listy", draft_contact_list, cl.id)
                 return redirect(url_for("crm_contact_list", lid=cl.id))
         elif action == "zatwierdz_wszystkie":
-            n = 0
+            n, no_consent = 0, 0
             for ct in cl.contacts:
                 if ct.status == "szkic" and (ct.body or "").strip():
+                    if lc_consent_problem(cl, ct):
+                        no_consent += 1
+                        continue
                     ct.status, ct.approved_at = "gotowy", datetime.utcnow()
                     n += 1
             db.session.commit()
-            msg = ("ok", f"Zatwierdzono {n} maili.")
+            msg = ("ok", f"Zatwierdzono {n} maili." + (f" {no_consent} bez wpisanej zgody — czekają." if no_consent else ""))
         elif action == "start":
-            ready = sum(1 for ct in cl.contacts if ct.status == "gotowy")
+            ready = sum(1 for ct in cl.contacts if ct.status == "gotowy" and not lc_consent_problem(cl, ct))
             if not ready:
                 msg = ("err", "Najpierw zatwierdź maile — kolejka wysyła tylko zatwierdzone.")
             elif lc_sender_problem(cl):
@@ -670,6 +835,30 @@ def crm_contact_list(lid):
                 err = _smtp_send(me["email"], "[TEST] " + ct.subject, _lc_body_with_footer(cl, ct.body), sender["name"],
                                  sender=sender)
                 msg = ("err", f"Test nie wyszedł: {err}") if err else ("ok", f"Test (mail do {ct.email}) wysłany na {me['email']}.")
+        elif action == "uzupelnij":  # kolejna wersja pliku — lista rośnie
+            f = request.files.get("file")
+            try:
+                c = merge_contact_list_file(cl, getattr(f, "filename", "") or "", f.read() if f else b"")
+                msg = ("ok", f"Z pliku: {c['dodane']} nowych, {c['zaktualizowane']} zaktualizowanych, {c['bez_zmian']} bez zmian"
+                             + (f", {c['pominiete']} pominiętych" if c["pominiete"] else "")
+                             + (f", {c['powtorki']} powtórek w pliku" if c["powtorki"] else "") + ". Nikogo nie usunięto.")
+            except ValueError as e:
+                db.session.rollback()
+                msg = ("err", str(e))
+            except Exception as e:
+                db.session.rollback()
+                msg = ("err", f"Nie udało się wczytać pliku: {type(e).__name__}: {e}"[:300])
+        elif action == "dodaj":  # ręcznie jedna firma / osoba
+            fields = {"Firma": request.form.get("company", ""), "Osoba": request.form.get("name", ""),
+                      "E-mail": request.form.get("email", ""), "Telefon": request.form.get("phone", "")}
+            fields.update(parse_fields_text(request.form.get("fields", "")))
+            fields = {k: v.strip() for k, v in fields.items() if (v or "").strip()}
+            if not (fields.get("Firma") or fields.get("Osoba") or fields.get("E-mail")):
+                msg = ("err", "Wpisz co najmniej firmę, osobę albo e-mail.")
+            else:
+                c = upsert_list_contacts(cl, [contact_row_from_fields(fields)], list(fields))
+                db.session.commit()
+                msg = ("ok", "Dodano do listy." if c["dodane"] or c["pominiete"] else "Ta firma / osoba już była — zaktualizowano dane.")
         elif action == "usun":
             if any(ct.status in ("wyslany", "odpisal", "blad") for ct in cl.contacts):
                 msg = ("err", "Z tej listy wyszły już maile — nie usuwamy jej, żeby nikt nie dostał drugiego maila.")
@@ -679,9 +868,16 @@ def crm_contact_list(lid):
                 return redirect(url_for("crm_contact_lists"))
     st = contact_list_stats(cl)
     flt = request.args.get("f", "")
-    contacts = [c for c in cl.contacts if not flt or c.status == flt]
+    q = " ".join(request.args.get("q", "").lower().split())
+    contacts = [c for c in cl.contacts if (not flt or c.status == flt)
+                and (not q or all(w in " ".join([c.company or "", c.name or "", c.email or "", c.data or ""]).lower()
+                                  for w in q.split()))]
+    found = len(contacts)
+    limit = max(50, min(5000, request.args.get("n", 200, type=int) or 200))
+    contacts = contacts[:limit]
     sender = _lc_sender(cl)
-    return render_template("crm/lista.html", cl=cl, st=st, contacts=contacts, flt=flt, msg=msg, sender=sender,
+    return render_template("crm/lista.html", cl=cl, st=st, contacts=contacts, flt=flt, msg=msg, sender=sender, q=q,
+                           found=found, limit=limit,
                            sender_problem=lc_sender_problem(cl),
                            statuses=LC_STATUSES, footer=M(cl.market).get("campaign_footer", "").strip(),
                            users=USERS, ai_ready=bool(_ai_client()), daily_all=LC_DAILY_MAX, max_rate=LC_MAX_RATE,
@@ -699,12 +895,27 @@ def crm_contact_list_item(lid, cid):
     action = request.form.get("action")
     back = url_for("crm_contact_list", lid=cl.id, f=request.form.get("f") or None) + f"#k{ct.id}"
     if action in ("zapisz", "zatwierdz", "wyslij") and ct.status in ("nowy", "szkic", "gotowy", "blad"):
+        if "consent" in request.form:
+            ct.consent = request.form.get("consent", "").strip()[:200] or None
+        if "email" in request.form:
+            new = _lc_email_in(request.form.get("email", ""))
+            if new != (ct.email or ""):
+                reason = lc_skip_reason(new, exclude_id=ct.id) if new else None
+                if reason and new:
+                    db.session.commit()
+                    return redirect(back.split("#")[0] + ("&" if "?" in back else "?") + "err=" + quote(f"{new}: {reason}"[:200]) + f"#k{ct.id}")
+                ct.email = new
+                ct.note = None if new else "bez e-maila — dopisz adres, gdy go zdobędziesz"
         if "subject" in request.form:
             ct.subject = request.form.get("subject", "").strip()[:300]
             ct.body = request.form.get("body", "").replace("\r\n", "\n").strip()
             if ct.subject and ct.body and ct.status in ("nowy", "blad"):
                 ct.status = "szkic"
         if action == "zatwierdz" and ct.subject and ct.body:
+            problem = lc_consent_problem(cl, ct) or (None if EMAIL_RE.match(ct.email or "") else "brak adresu e-mail")
+            if problem:
+                db.session.commit()
+                return redirect(back.split("#")[0] + ("&" if "?" in back else "?") + "err=" + quote(problem[:200]) + f"#k{ct.id}")
             ct.status, ct.approved_at = "gotowy", datetime.utcnow()
         if action == "wyslij":
             err = lc_send(cl, ct)
@@ -729,7 +940,100 @@ def crm_contact_list_item(lid, cid):
         else:
             ct.status, ct.note = ("szkic" if (ct.body or "").strip() else "nowy"), None
         db.session.commit()
+    elif action == "dane":  # pola własne osoby (np. „Następny krok”, „Status”) — można zmieniać zawsze
+        ct.data = json.dumps(parse_fields_text(request.form.get("fields", "")), ensure_ascii=False)
+        if "consent" in request.form:
+            ct.consent = request.form.get("consent", "").strip()[:200] or None
+        db.session.commit()
     elif action == "lead":
         lead = lead_from_contact(cl, ct, user["id"])
         return redirect(url_for("crm_lead_detail", lead_id=lead.id))
     return redirect(back)
+
+
+# ---------- konektor MCP: lista rośnie także z czatu z Claude'em ----------
+
+_LC_TOOL_LABELS = (("company", "Firma"), ("name", "Osoba"), ("email", "E-mail"), ("phone", "Telefon"),
+                   ("city", "Miasto"), ("consent", "Zgoda na mail"), ("status", "Status"))
+
+
+def _lc_brief(cl):
+    st = contact_list_stats(cl)
+    return {"id": cl.id, "nazwa": cl.name, "rynek": cl.market, "kolejka": cl.status, "osob": st["total"],
+            "liczby": st["counts"], "bez_emaila": st["no_email"], "ze_zgoda": st["with_consent"],
+            "utworzona": f"{to_local(cl.created_at):%Y-%m-%d}" if cl.created_at else None,
+            "kolumny": json.loads(cl.columns or "[]")}
+
+
+def contact_lists_tool(inp, user):
+    """Narzędzie contact_lists: listy z Excela albo osoby jednej listy (z polami z pliku). Tylko odczyt."""
+    lid = inp.get("list_id")
+    if lid:
+        cl = db.session.get(ContactList, int(lid))
+        if cl is None:
+            return {"error": "nie ma takiej listy — wywołaj contact_lists bez list_id"}
+        want, q = str(inp.get("status") or ""), " ".join(str(inp.get("query") or "").lower().split())
+        rows = []
+        for c in cl.contacts:
+            hay = " ".join([c.company or "", c.name or "", c.email or "", c.data or ""]).lower()
+            if (want and c.status != want) or (q and not all(w in hay for w in q.split())):
+                continue
+            rows.append({"id": c.id, "firma": c.company, "osoba": c.name, "email": c.email or None, "telefon": c.phone,
+                         "miasto": c.city, "status": c.status, "status_opis": LC_STATUSES.get(c.status),
+                         "zgoda_na_mail": c.consent, "uwaga": c.note, "pola": c.row(),
+                         "wyslany": f"{to_local(c.sent_at):%Y-%m-%d %H:%M}" if c.sent_at and c.status in ("wyslany", "odpisal") else None,
+                         "odpowiedz": c.reply_snippet, "lead_id": c.lead_id})
+        offset = max(0, int(inp.get("offset") or 0))
+        limit = min(200, max(1, int(inp.get("limit") or 100)))
+        return {"lista": _lc_brief(cl), "kontakty": rows[offset:offset + limit], "razem": len(rows)}
+    q = ContactList.query.order_by(ContactList.created_at.desc())
+    if inp.get("market"):
+        q = q.filter(ContactList.market == str(inp["market"]).lower())
+    return {"listy": [_lc_brief(c) for c in q.all()]}
+
+
+def contact_list_upsert_tool(inp, user):
+    """Narzędzie contact_list_upsert: dopisuje / aktualizuje osoby na liście (albo zakłada listę). Nic nie wysyła."""
+    contacts = inp.get("contacts")
+    if not isinstance(contacts, list) or not contacts:
+        return {"error": "podaj contacts: lista osób / firm (company, name, email, phone, city, consent, status, fields)"}
+    if len(contacts) > 500:
+        return {"error": "najwyżej 500 osób naraz — podziel na części"}
+    cl = None
+    if inp.get("list_id"):
+        cl = db.session.get(ContactList, int(inp["list_id"]))
+        if cl is None:
+            return {"error": "nie ma takiej listy — wywołaj contact_lists"}
+    else:
+        name = str(inp.get("list_name") or "").strip()[:200]
+        if not name:
+            return {"error": "podaj list_id istniejącej listy albo list_name nowej"}
+        code = str(inp.get("market") or "").lower()
+        if code not in markets.MARKETS:
+            if len(markets.MARKETS) > 1:
+                return {"error": f"podaj market nowej listy: {', '.join(markets.MARKETS)} (de = Niemcy)"}
+            code = DEFAULT_MARKET
+        cl = ContactList.query.filter_by(name=name, market=code).first()
+        if cl is None:
+            cl = ContactList(name=name, market=code, sender_id=(user or {}).get("id") or USERS[0]["id"],
+                             instruction=str(inp.get("instruction") or "").strip()[:4000], columns="[]",
+                             created_by=(user or {}).get("id"))
+            db.session.add(cl)
+            db.session.flush()
+    rows, header = [], []
+    for c in contacts:
+        if not isinstance(c, dict):
+            continue
+        fields = {str(k)[:80]: v for k, v in dict(c.get("fields") or {}).items()}
+        for key, label in _LC_TOOL_LABELS:
+            if c.get(key):
+                fields.setdefault(label, str(c[key]))
+        fields = {k: (str(v) if not isinstance(v, str) else v).strip()[:500] for k, v in fields.items() if v not in (None, "")}
+        if not fields:
+            continue
+        header += [k for k in fields if k not in header]
+        rows.append(contact_row_from_fields(fields))
+    counts = upsert_list_contacts(cl, rows, header)
+    db.session.commit()
+    return dict(counts, lista=_lc_brief(cl),
+                info="Zapisane w CRM (Kampanie → Listy z Excela). Nic nie zostało wysłane — maile pisze i wysyła człowiek.")
