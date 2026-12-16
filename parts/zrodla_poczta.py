@@ -41,6 +41,8 @@ _LS_GENERIC = {
 }
 _LS_LEGAL = re.compile(r"(?i)[\s,;]+(sp\.?\s*z\s*o\.?\s*o\.?|s\.?\s*a\.?|sp\.?\s*k\.?|sp\.?\s*j\.?|s\.?\s*c\.?|spółka\b.*)\s*$")
 _LS_REPLY = re.compile(r"(?i)^\s*(re|odp|aw|ats|sv)\s*:")
+# nasze domeny we wszystkich krajach — także gdy OWN_DOMAINS danego CRM ich nie wymienia (przekazanie z 33bots.de to nie klient)
+_LS_OWN = set(OWN_DOMAINS) | {"33bots.pl", "33bots.com", "33bots.lt", "33bots.de"}
 
 
 def _ls_company_term(company):
@@ -62,7 +64,7 @@ def _ls_terms(lead):
     for e in emails:
         terms.append(("mocny", "adres", e))
     for dom in dict.fromkeys(e.rsplit("@", 1)[1] for e in emails):
-        if dom not in FREE_MAIL_DOMAINS and dom not in OWN_DOMAINS:
+        if dom not in FREE_MAIL_DOMAINS and dom not in _LS_OWN:
             terms.append(("mocny", "domena", "@" + dom))
     digits = re.sub(r"\D", "", lead.contact_phone or "")
     if len(digits) >= 9:
@@ -175,7 +177,7 @@ def _ls_verdict(job, hits):
             continue
         sender = (_ls_addr(h["from"]) or [""])[0]
         dom = sender.rsplit("@", 1)[-1]
-        if h["folder"] == "in" and dom in OWN_DOMAINS and "formspree" not in sender:
+        if h["folder"] == "in" and dom in _LS_OWN and "formspree" not in sender:
             continue  # wewnętrzne przekazanie — oryginał od klienta szukamy osobno
         rel.append(dict(h, kierunek="od_klienta" if h["folder"] == "in" else "od_nas", formspree="formspree" in sender))
     if not rel:
@@ -291,6 +293,22 @@ def apply_lead_source_audit(lead_ids, user_id=None):
         saved.append({"id": lead.id, "firma": lead.company, "zrodlo": lead.source})
     db.session.commit()
     return {"zapisane": saved, "pominiete": skipped}
+
+
+def lead_source_audit_query(query, user=None):
+    """search_mail z query „audyt-zrodel {JSON}” = lead_source_audit — dla konektorów, które wczytały listę narzędzi
+    przed jego dodaniem. Zwraca None, gdy to zwykłe wyszukiwanie."""
+    q = str(query or "").strip()
+    if not q.lower().startswith("audyt-zrodel"):
+        return None
+    raw = q[len("audyt-zrodel"):].strip() or "{}"
+    try:
+        inp = json.loads(raw)
+    except ValueError:
+        return {"error": "po „audyt-zrodel” podaj JSON, np. {\"action\": \"wyniki\", \"verdict\": \"mail\"}"}
+    if not isinstance(inp, dict):
+        return {"error": "po „audyt-zrodel” podaj obiekt JSON"}
+    return lead_source_audit_tool(inp, user)
 
 
 def lead_source_audit_tool(inp, user):

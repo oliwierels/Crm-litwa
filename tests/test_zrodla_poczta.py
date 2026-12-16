@@ -65,7 +65,8 @@ def test_audit_verdicts(app, monkeypatch):
         d.id: [hit(d, t0, folder="sent", frm="Bartek <b@33bots.pl>", subject="Re: wynajem robota")],
         e.id: [hit(e, t0 + timedelta(days=10))],
         h.id: [hit(h, t0, sila="slaby", co="firma: Kwiaciarnia Słoneczna")],
-        i.id: [hit(i, t0 - timedelta(days=2), frm="Kontakt <kontakt@33bots.pl>"), hit(i, t0 + timedelta(days=1))],
+        i.id: [hit(i, t0 - timedelta(days=2), frm="Kontakt <kontakt@33bots.pl>"),
+               hit(i, t0 - timedelta(days=1), frm="Team DE <info@33bots.de>"), hit(i, t0 + timedelta(days=1))],
     }
     monkeypatch.setattr(crm, "_ls_box_hits", lambda box, jobs: [x for j in jobs for x in fake.get(j["id"], [])])
     data = crm.run_lead_source_audit(boxes=[{"login": "kontakt@33bots.pl"}])
@@ -110,6 +111,12 @@ def test_audit_tool_actions(app, monkeypatch):
     res = crm.lead_source_audit_tool({"action": "wyniki", "verdict": "mail"}, crm.USERS[0])
     assert res["stan"] == "gotowe" and res["razem"] == 1 and res["wyniki"][0]["id"] == lead.id
     assert res["podsumowanie"]["mail"] == 1 and "my_pierwsi" in res["werdykty"]
+    via = json.loads(crm._assistant_execute(
+        "search_mail", {"query": 'audyt-zrodel {"action": "wyniki", "verdict": "mail"}'}, crm.USERS[0])[0])
+    assert via["razem"] == 1, "furtka przez search_mail dla konektorów bez nowego narzędzia"
+    assert "error" in json.loads(crm._assistant_execute("search_mail", {"query": "audyt-zrodel nie-json"}, crm.USERS[0])[0])
+    plain = json.loads(crm._assistant_execute("search_mail", {"query": "zapytanie robot"}, crm.USERS[0])[0])
+    assert "razem" not in plain, "zwykłe szukanie działa jak dawniej"
     saved = crm.lead_source_audit_tool({"action": "zapisz", "lead_ids": [lead.id]}, crm.USERS[0])
     assert saved["zapisane"][0]["zrodlo"] == "Mail kontakt@33bots.pl"
     assert any(t["name"] == "lead_source_audit" for t in crm._mcp_tools_payload())

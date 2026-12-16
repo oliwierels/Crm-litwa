@@ -4211,6 +4211,9 @@ def _assistant_execute(name, inp, user):
         }, ensure_ascii=False), None
 
     if name == "search_mail":
+        audit = lead_source_audit_query(inp.get("query"), user)  # „audyt-zrodel {…}” = lead_source_audit (parts/zrodla_poczta.py)
+        if audit is not None:
+            return json.dumps(audit, ensure_ascii=False, default=str), None
         if inp.get("message_id"):
             m = db.session.get(InboxMessage, int(inp["message_id"]))
             if not m:
