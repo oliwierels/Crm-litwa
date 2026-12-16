@@ -2,10 +2,11 @@
 odpowiedź → lead. Ten sam plik w CRM PL i LT/DE (w LT/DE przez osobny adres /de)."""
 import html
 import io
-import re
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
+import flask
 import openpyxl
 import pytest
 
@@ -14,6 +15,8 @@ import crm
 MULTI = len(crm.markets.MARKETS) > 1
 CODE = "de" if MULTI else crm.DEFAULT_MARKET
 BASE = f"/{CODE}" if MULTI else ""
+# Listy z Excela zaznaczone w menu: w CRM LT/DE osobna pozycja w lewym menu, w PL karta w „Kampaniach”
+NAV_ON = r'href="[^"]*/crm/listy" class="(nav-link active|subnav-tab on)"'
 
 
 @pytest.fixture
@@ -263,7 +266,7 @@ def test_pages_upload_and_redraft(app, claude):
     assert cl.market == CODE
     page = c.get(r.headers["Location"]).get_data(as_text=True)
     assert "Upload GmbH" in page and "Claude: napisz maile (1)" in page and "Wczytano: 1" in page
-    assert "Listy z Excela" in page and "Blitzkrieg" in page, "zakładka w menu Kampanie"
+    assert re.search(NAV_ON, page), "Listy z Excela zaznaczone w menu"
     ct = cl.contacts[0]
     c.post(f"{BASE}/crm/listy/{cl.id}/k/{ct.id}", data={"action": "popraw", "feedback": "krócej"})
     crm.db.session.expire_all()
@@ -350,7 +353,7 @@ def test_list_is_per_market_and_in_nav(app):
     assert c.get(f"/lt/crm/listy/{cl.id}").status_code == 404
     assert "Tylko DE" not in c.get("/lt/crm/listy").get_data(as_text=True)
     html = c.get(f"/de/crm/listy/{cl.id}").get_data(as_text=True)
-    assert "Tylko DE" in html and "Listy z Excela" in html and "Blitzkrieg" in html
+    assert "Tylko DE" in html and re.search(NAV_ON, html)
 
 
 PARTNER_ROWS = [
@@ -486,3 +489,26 @@ def test_edit_form_keeps_multiline_cells(app):
     crm.db.session.expire_all()
     assert crm.db.session.get(crm.ListContact, ct.id).row() == before, "zapis formularza bez zmian nie gubi danych"
     assert crm.parse_fields_text("Typ: A\ndalej bez dwukropka\nNowe: b") == {"Typ": "A\ndalej bez dwukropka", "Nowe": "b"}
+
+
+def test_lists_have_own_menu_entry(app):
+    cl, _ = make_list("Menu", rows=[["Firma", "E-Mail"], ["Menü GmbH", "menu@menu-entry.de"]])
+    c = crm.app.test_client()
+    page = c.get(f"{BASE}/crm/").get_data(as_text=True)
+    assert re.search(r'href="[^"]*/crm/listy" class="(nav-link|subnav-tab)', page) or "Blitzkrieg" not in page
+
+    def badge():
+        with crm.app.test_request_context("/"):
+            flask.g.market_force = CODE
+            return crm.contact_lists_badge()
+
+    before = badge()
+    ct = cl.contacts[0]
+    ct.status = "odpisal"
+    crm.db.session.commit()
+    assert badge() == before + 1, "odpowiedź bez leada liczy się w menu"
+    ct.lead_id = 999999
+    crm.db.session.commit()
+    assert badge() == before, "po założeniu leada już nie"
+    page = c.get(f"{BASE}/crm/listy").get_data(as_text=True)
+    assert re.search(NAV_ON, page)

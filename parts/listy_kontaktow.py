@@ -423,6 +423,22 @@ def parse_fields_text(text):
 app.jinja_env.globals["lc_fields_text"] = lc_fields_text
 
 
+def contact_lists_badge():
+    """Licznik w menu: osoby z list tego rynku, które odpisały, a nie mają jeszcze leada."""
+    try:
+        q = (db.session.query(db.func.count(ListContact.id)).join(ContactList, ContactList.id == ListContact.list_id)
+             .filter(ListContact.status == "odpisal", ListContact.lead_id.is_(None)))
+        if len(markets.MARKETS) > 1:
+            q = q.filter(ContactList.market == current_market())
+        return q.scalar() or 0
+    except Exception:  # licznik w menu nigdy nie może zepsuć strony
+        db.session.rollback()
+        return 0
+
+
+app.jinja_env.globals["contact_lists_badge"] = contact_lists_badge
+
+
 def contact_row_from_fields(fields):
     """Wiersz z pól (np. od Claude'a z konektora albo z ręcznego dodania) — tak samo jak wiersz z pliku."""
     header = list(fields)
