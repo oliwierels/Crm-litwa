@@ -3,6 +3,30 @@
 # nazw crm.py (te same modele, ustawienia i funkcje), więc kolejność i zachowanie są takie jak przed podziałem.
 # Temat: Customer Journey: szukanie, dokumenty, skanowanie skrzynek
 
+# Konektor / asystent (update_lead): pole → pozycja checklisty po wydarzeniu w Customer Journey
+JOURNEY_AFTER_FIELDS = {"invoice_issued": "faktura", "invoice_paid": "platnosc", "review_requested": "opinia"}
+
+
+def journey_set_after(lead, item, value):
+    """Znacznik checklisty po wydarzeniu (Faktura wystawiona / Faktura opłacona / Prośba o opinię) — to samo, co klik
+    w Customer Journey. Opłacona faktura była też wystawiona. Zwraca opis błędu albo None; nie robi commita."""
+    labels = dict(journey.AFTER_ITEMS)
+    if item not in labels:
+        return "nieznana pozycja checklisty"
+    if lead.stage not in JOURNEY_STAGES:
+        return f"„{labels[item]}” zaznacza się przy wygranym albo zrealizowanym leadzie (ten jest: {lead.stage})"
+    j = ensure_journey(lead)
+    items = _jjson(j.after)
+    items[item] = bool(value)
+    if item == "platnosc" and value:
+        items["faktura"] = True
+    j.after = json.dumps(items)
+    _journey_maybe_close(j)
+    j.updated_at = datetime.utcnow()
+    _journey_badge_reset()
+    return None
+
+
 @app.route("/crm/journey/<int:lead_id>/szukaj", methods=["POST"])
 def crm_journey_search(lead_id):
     _journey_or_404(lead_id)

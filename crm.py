@@ -3420,6 +3420,9 @@ ASSISTANT_TOOLS = [
                 "lost_comment": {"type": "string", "description": "Komentarz do powodu straty (opcjonalny)"},
                 "win_confirmation": {"type": "string", "enum": list(sales_rules.WIN_CONFIRMATIONS), "description": "WYMAGANE przy stage=Wygrany (chyba że contract_signed): umowa = umowa podpisana, mail = pisemne potwierdzenie mailem, telefon = klient potwierdził w rozmowie. Wygrany wymaga też co najmniej jednego dnia wynajmu (od 2025) i wartości > 0."},
                 "confirm_warning": {"type": "boolean", "description": "true = sprawdzono kwotę: wartość leada inna niż ostatnia wysłana oferta (ostrzeżenie przy Wygrany)"},
+                "invoice_issued": {"type": "boolean", "description": "Customer Journey, checklista po wydarzeniu: Faktura wystawiona (tylko Wygrany / Zrealizowany)"},
+                "invoice_paid": {"type": "boolean", "description": "Customer Journey: Faktura opłacona (tylko Wygrany / Zrealizowany; true zaznacza też „Faktura wystawiona”)"},
+                "review_requested": {"type": "boolean", "description": "Customer Journey: Prośba o opinię wysłana (tylko Wygrany / Zrealizowany)"},
             },
             "required": ["lead_id"],
         },
@@ -4044,6 +4047,9 @@ def _assistant_execute(name, inp, user):
         if not lead:
             return _json.dumps({"error": "nie ma leada o tym id"}), None
         err = _assistant_apply_lead_fields(lead, inp, user) or _assistant_closed_on(lead, inp, user)
+        for field, item in JOURNEY_AFTER_FIELDS.items():  # checklista po wydarzeniu (parts/journey_widoki_dokumenty.py)
+            if not err and inp.get(field) is not None:
+                err = journey_set_after(lead, item, inp[field])
         if err:
             db.session.rollback()
             return _json.dumps({"error": err + " — nic nie zostało zmienione"}, ensure_ascii=False), None
@@ -4054,6 +4060,10 @@ def _assistant_execute(name, inp, user):
         if lead.stage in CLOSED_STAGES:
             closed = lead_closed_on(lead)
             out["closed_on"] = closed.strftime("%Y-%m-%d") if closed else None
+        if any(inp.get(f) is not None for f in JOURNEY_AFTER_FIELDS):
+            j = Journey.query.filter_by(lead_id=lead.id).first()
+            done = _jjson(j.after) if j else {}
+            out["journey_after"] = {label: bool(done.get(k)) for k, label in journey.AFTER_ITEMS}
         return _json.dumps({"ok": True, "lead": out}, ensure_ascii=False), f"Zaktualizowano leada #{lead.id} {lead.company}"
 
     if name == "add_task":
