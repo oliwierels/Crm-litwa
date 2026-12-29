@@ -5057,8 +5057,9 @@ OFFER_PHOTOS_URL = os.environ.get("OFFER_PHOTOS_URL", "").strip() or \
 
 
 # najbardziej rozpoznawalni klienci — jedno miejsce dla ofert PDF i maili
-REFERENCE_CLIENTS_LINE = ("Zaufało nam już ponad 100 klientów, m.in. Roche, Procter & Gamble, Reckitt, Adamed, "
-                          "SIGNAL IDUNA, x-kom, DSV, Centrum Nauki Kopernik, Politechnika Śląska i Expo Kielce.")
+# maile do Litwy i Niemiec: klienci litewscy i niemieccy + międzynarodowe marki (bez polskich instytucji)
+REFERENCE_CLIENTS_LINE = ("Zaufało nam już ponad 100 klientów, m.in. Florinus, Galley Group, Bene, Roche, "
+                          "Procter & Gamble, Reckitt, SIGNAL IDUNA i DSV.")
 
 
 def _offer_ai_system_prompt(code=None):
