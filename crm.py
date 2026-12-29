@@ -5056,6 +5056,11 @@ OFFER_PHOTOS_URL = os.environ.get("OFFER_PHOTOS_URL", "").strip() or \
     "https://drive.google.com/drive/folders/1fOaECfc5eNKigB8xzW0z9rlq4jqr5CmK"
 
 
+# najbardziej rozpoznawalni klienci — jedno miejsce dla ofert PDF i maili
+REFERENCE_CLIENTS_LINE = ("Zaufało nam już ponad 100 klientów, m.in. Roche, Procter & Gamble, Reckitt, Adamed, "
+                          "SIGNAL IDUNA, x-kom, DSV, Centrum Nauki Kopernik, Politechnika Śląska i Expo Kielce.")
+
+
 def _offer_ai_system_prompt(code=None):
     m = M(code)
     return (
@@ -5067,7 +5072,7 @@ def _offer_ai_system_prompt(code=None):
         "- headline zwykle 'Robot humanoidalny'; subtitle: 1 zdanie, czym robot będzie na wydarzeniu klienta.\n"
         "- cover: 3 pola, np. PRZYGOTOWANO DLA / TERMIN / GODZINY albo CZAS / CENA (kontakt dopisze się sam).\n"
         "- intro: co robot robi (wita gości, rozmawia w oparciu o przygotowaną bazę wiedzy, tańczy, pozuje do zdjęć) "
-        "i doświadczenie: 'Realizowaliśmy projekty m.in. dla Fundacji Perspektywy, Grupy Rekord, Adamed i DSV.'\n"
+        f"i doświadczenie: '{REFERENCE_CLIENTS_LINE}' (w języku oferty; nazwy firm bez zmian)\n"
         "- cards: dokładnie 2 karty po 3 krótkie punkty (KAŻDY punkt max 90 znaków — dłuższy nie zmieści się w PDF): "
         "ROLA ROBOTA (dopasowana do wydarzenia) i PRZYGOTOWANIE "
         "('Dopasowanie do wydarzenia': osobowość i baza wiedzy robota pod wydarzenie / dedykowany operator przez cały czas "
@@ -5082,8 +5087,9 @@ def _offer_ai_system_prompt(code=None):
         "- zwrot 'Dzień dobry,' (albo 'Dzień dobry Pani X,' gdy znamy imię), podziękowanie za zapytanie, informacja o ofercie w załączniku;\n"
         "- cena netto i co zawiera; 1-2 zdania, jak robot sprawdzi się na tym konkretnym wydarzeniu;\n"
         f"- zdjęcia z realizacji — osobna linijka podpisana jako zdjęcia (np. 'Zdjęcia z realizacji:'): {OFFER_PHOTOS_URL}\n"
-        "- w mailu NIE wymieniaj klientów, dla których pracowaliśmy, i NIE dodawaj żadnych innych linków (np. do nagrań) — "
-        "jedyny link w mailu to link do zdjęć powyżej;\n"
+        f"- w mailu jedno zdanie o doświadczeniu: '{REFERENCE_CLIENTS_LINE}' przetłumaczone na język maila — "
+        "nazwy firm bez zmian, nie zmieniaj listy i nie dopisuj innych klientów;\n"
+        "- NIE dodawaj żadnych innych linków (np. do nagrań) — jedyny link w mailu to link do zdjęć powyżej;\n"
         "- gdy brakuje daty/miejsca/godzin — poproś o nie; oferta ważna 14 dni;\n"
         "- podpis: 'Z pozdrowieniami,' imię i nazwisko nadawcy, '33Bots', jego e-mail i telefon.\n"
         "NIGDY nie pisz 'Edward Warchocki' — tylko 'Unitree G1'. Pisz 'personalizacja osobowości i wiedzy robota'. "
