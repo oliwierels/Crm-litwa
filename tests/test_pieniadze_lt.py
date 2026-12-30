@@ -53,9 +53,9 @@ def test_lt_minimum_cap_and_days(lt):
     assert (q["subtotal"], q["min_raise"], q["total"]) == (1120, 780, 1900)
     q = pricing.quote(8, 1000, r=lt)  # dojazd 1500 + nocleg 70 > 30% z 3670 → cena tak, by było 30%
     assert (q["travel"], q["lodging"], q["raise_by"], q["total"], q["rounded"]) == (1500, 70, 1564, 5234, 5300)
-    q = pricing.quote(8, 200, days=2, r=lt)  # 2 × 2100 + dojazd 300 + 2 noclegi 140, −10%
+    q = pricing.quote(8, 200, days=2, r=lt)  # 2 × 2100 + dojazd 300 + 2 noclegi 140, −15%
     assert (q["onsite"], q["travel"], q["lodging"], q["subtotal"], q["discount"], q["total"], q["rounded"]) == \
-        (4200, 300, 140, 4640, 464, 4176, 4200)
+        (4200, 300, 140, 4640, 696, 3944, 4000)
     de = pricing.rates("de")
     assert pricing.quote(8, 0, r=de)["total"] == 2620
 

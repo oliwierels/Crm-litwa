@@ -81,12 +81,12 @@
         (do {{ cfg.night_to }}:00) liczy się × {{ cfg.night_mult }} stawki godzinowej. Dojazd: {{ ('%.2f'|format(cfg.rate)).replace('.', ',') }} {{ cur }} za km
         {% if cfg.lodging_km %}{# Polska: nocleg dopiero daleko, bliżej codzienny powrót #}
         w jedną stronę × 2, powyżej {{ cfg.lodging_km }} km + {{ fmt_zl(cfg.lodging) }} za nocleg. Dojazd (z noclegiem) może być najwyżej {{ cfg.share }}% ceny — jeśli wychodzi więcej, cena rośnie tak, żeby się zmieścił.
-        Kilka dni: 2 dni −{{ cfg.disc[2] }}%, 3 i więcej −{{ cfg.disc[3] }}% od całości; do {{ cfg.lodging_km }} km ekipa wraca codziennie
+        Kilka dni z rzędu: −{{ cfg.disc[2] }}% od całości; do {{ cfg.lodging_km }} km ekipa wraca codziennie
         (dojazd za każdy dzień), dalej zostaje na miejscu (jeden dojazd + nocleg za każdy dzień).
         {% else %}
         w jedną stronę × 2, liczony {{ cfg.calc_from }}. Nocleg jest zawsze: {{ fmt_zl(cfg.lodging) }} za każdy dzień wynajmu.
         Dojazd z noclegami może być najwyżej {{ cfg.share }}% ceny — jeśli wychodzi więcej, cena rośnie tak, żeby się zmieścił.
-        Kilka dni: 2 dni −{{ cfg.disc[2] }}%, 3 i więcej −{{ cfg.disc[3] }}% od całości (jeden dojazd, ekipa zostaje na miejscu).
+        Kilka dni z rzędu: −{{ cfg.disc[2] }}% od całości (jeden dojazd, ekipa zostaje na miejscu).
         {% endif %}
         {% if cfg.min %}Cena minimalna: {{ fmt_zl(cfg.min) }} netto.{% endif %}
         Km z mapy są szacunkowe (linia prosta × 1,25) — wpisz własne, jeśli znasz trasę.

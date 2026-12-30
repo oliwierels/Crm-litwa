@@ -94,6 +94,12 @@ z Claude” otwiera odpowiedź z gotowym szkicem; wysłana odpowiedź (także z 
 Lista i przycisk „🔍 Przejrzyj pocztę teraz” są też w Poczcie. Model: `MAIL_REVIEW_AI_MODEL`
 (domyślnie `claude-opus-5-5`), `MAIL_REVIEW=0` wyłącza przegląd.
 
+## Oferta PDF z czatu Claude
+
+`prepare_offer` zapisuje szkic (mail + PDF) w zakładce Oferty. Wysyła go człowiek przyciskiem „Wyślij” albo Claude
+narzędziem `send_offer` (`offer_id` i adres ze szkicu), gdy dostał polecenie lub stałą zgodę. Każda oferta wychodzi tylko
+raz; druga na ten sam adres w ciągu 24 h wymaga `again=true`. Ten sam kod co w CRM PL (`parts/oferty_pomocnicze.py`).
+
 ## Poczta: ✨ Claude napisze maila
 
 W okienku odpowiedzi / nowego maila: wpisz polecenie (np. „odpisz, że 12 grudnia jest wolny, cena jak w CRM”) albo wklej

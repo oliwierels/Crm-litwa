@@ -86,3 +86,38 @@ def offer_value(offer):
 def _not_compose_offer():
     """Szkic oferty z okna pisania maila (czeka na „Wyślij” razem z mailem) — nie pokazujemy go w „Ofertach”."""
     return db.or_(SentOffer.data.is_(None), db.not_(SentOffer.data.like('%"compose": true%')))
+
+
+OFFER_REPEAT_HOURS = 24  # druga oferta na ten sam adres w tym czasie wymaga again=true (ochrona przed podwójnym mailem)
+
+
+def send_offer_tool(inp, user):
+    """Narzędzie send_offer (konektor, asystent): wysyła gotowy szkic z prepare_offer — ta sama droga co „Wyślij” w CRM."""
+    try:
+        offer = db.session.get(SentOffer, int(inp.get("offer_id") or 0))
+    except (TypeError, ValueError):
+        offer = None
+    if offer is None or '"compose": true' in (offer.data or ""):
+        return {"error": "nie ma szkicu oferty o tym offer_id"}, None
+    if offer.sent_at:
+        return {"error": f"ta oferta została już wysłana {offer.sent_at:%Y-%m-%d %H:%M} UTC do {offer.to_addr}"}, None
+    given = {a.strip().lower() for a in re.split(r"[,;]", str(inp.get("to") or "")) if a.strip()}
+    saved = {a.strip().lower() for a in re.split(r"[,;]", offer.to_addr or "") if a.strip()}
+    if not given or given != saved:
+        return {"error": f"adres nie zgadza się ze szkicem ({offer.to_addr}) — sprawdź offer_id"}, None
+    if offer.lead and offer.lead.stage == "Stracony":
+        return {"error": f"lead #{offer.lead_id} jest na etapie Stracony — oferty nie wysłano"}, None
+    since = datetime.utcnow() - timedelta(hours=OFFER_REPEAT_HOURS)
+    recent = SentOffer.query.filter(SentOffer.id != offer.id, SentOffer.sent_at >= since,
+                                    db.func.lower(SentOffer.to_addr) == (offer.to_addr or "").lower()).first()
+    if recent and inp.get("again") is not True:
+        return {"error": f"na ten adres wyszła już oferta #{recent.id} ({recent.price}) w ostatnich {OFFER_REPEAT_HOURS} h "
+                         "— wyślij następną tylko, gdy to poprawiona oferta, z again=true"}, None
+    err, warning, changes = deliver_offer(offer, user)
+    if err:
+        return {"error": err}, None
+    out = {"ok": True, "offer_id": offer.id, "sent_to": offer.to_addr, "subject": offer.subject,
+           "attachment": offer.filename, "price": offer.price, "lead_id": offer.lead_id, "lead_changes": changes}
+    if warning:
+        out["warning"] = warning
+    return out, f"Wysłano ofertę {offer.price} z PDF do {offer.to_addr}"

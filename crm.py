@@ -3497,8 +3497,8 @@ ASSISTANT_TOOLS = [
     {
         "name": "prepare_offer",
         "description": "Przygotowuje ofertę PDF w firmowym layoucie 33bots razem z mailem do klienta i zapisuje ją w CRM "
-                       "jako SZKIC DO SPRAWDZENIA (zakładka Oferty). Nic nie wysyła — użytkownik ogląda PDF i mail w CRM, "
-                       "może poprawić treść maila i sam klika „Wyślij”. Wtedy mail z PDF w załączniku wychodzi ze skrzynki "
+                       "jako SZKIC (zakładka Oferty). Nic nie wysyła — użytkownik ogląda PDF i mail w CRM, może poprawić "
+                       "treść maila i klika „Wyślij” albo każe wysłać: wtedy send_offer z offer_id. Mail z PDF w załączniku wychodzi ze skrzynki "
                        "nadawcy, kopia trafia do Wysłanych, lead przechodzi na etap Oferta i dostaje wartość. CRM NIE dodaje "
                        "zadań sam — następny krok (np. telefon po ofercie) ustawia człowiek: zapytaj, co i kiedy, i dodaj "
                        "go add_task. Zwraca link do podglądu — podaj go użytkownikowi.",
@@ -3549,6 +3549,24 @@ ASSISTANT_TOOLS = [
         },
     },
     {
+        "name": "send_offer",
+        "description": "Wysyła PRAWDZIWEGO maila z ofertą: szkic przygotowany przez prepare_offer (treść maila + PDF w załączniku) "
+                       "wychodzi ze skrzynki nadawcy — tak samo jak po kliknięciu „Wyślij” w CRM. Kopia trafia do Wysłanych, "
+                       "lead przechodzi na etap Oferta i dostaje wartość, wysyłka zapisuje się w komentarzach. Każdą ofertę można "
+                       "wysłać tylko raz. Użyj, gdy użytkownik kazał wysłać ofertę albo dał stałą zgodę na wysyłanie ofert; "
+                       "inaczej podaj link do podglądu. Po błędzie nie wysyłaj tej samej treści przez send_email.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "offer_id": {"type": "integer", "description": "offer_id z prepare_offer (numer z adresu /crm/oferty/<numer>)"},
+                "to": {"type": "string", "description": "Adres klienta ze szkicu — dla pewności, że to właściwa oferta"},
+                "again": {"type": "boolean", "description": "true tylko dla poprawionej oferty na adres, na który oferta wyszła "
+                                                             "w ostatnich 24 h"},
+            },
+            "required": ["offer_id", "to"],
+        },
+    },
+    {
         "name": "monthly_revenue",
         "description": "Przychód (wartość realizacji) wg miesięcy: wygrane leady przypisane do miesiąca, w którym odbywa się wynajem (pierwszy dzień) — łącznie z przyszłymi, już zabukowanymi. Użyj do pytań typu 'ile zarobimy w październiku', 'porównaj wrzesień z październikiem', 'ile już zrealizowaliśmy, a ile zostało do realizacji'. Każdy miesiąc ma podział: realized (etap Zrealizowany — wynajem już się odbył) i to_realize (etap Wygrany — jeszcze przed nami); totals = suma całości. Zwraca też wygrane bez ustawionej daty wynajmu (nieprzypisane do żadnego miesiąca).",
         "input_schema": {"type": "object", "properties": {}, "required": []},
@@ -3557,8 +3575,8 @@ ASSISTANT_TOOLS = [
         "name": "quote_price",
         "description": f"Kalkulator wyceny z cennika 33bots (EUR): 8 h na miejscu {pricing.BASE_8H} € netto, 4 h = 6/8, 2 h = 1/2, "
                        f"plus dojazd {pricing.KM_RATE:.2f} €/km w jedną stronę × 2 liczony od granicy PL–LT, nocleg zawsze {pricing.LODGING_COST} € za każdy dzień; każda godzina "
-                       "po 22:00 × 1,5; dojazd z noclegiem max 30% ceny (inaczej cena rośnie); 2 dni −10%, "
-                       "3+ dni −15% od całości. "
+                       "po 22:00 × 1,5; dojazd z noclegiem max 30% ceny (inaczej cena rośnie); od 2 dni −15% "
+                       "od całości. "
                        "Liczy od granicy PL–LT (Budzisko). Podaj miejsce (miasto/adres) albo km od granicy. "
                        "Używaj zawsze, gdy trzeba wycenić wynajem.",
         "input_schema": {
@@ -3570,7 +3588,7 @@ ASSISTANT_TOOLS = [
                 "departure": {"type": "string", "enum": list(pricing.DEPARTURES.values()), "description": "Skąd wyjazd (domyślnie oba warianty)"},
                 "start": {"type": "string", "description": "Godzina rozpoczęcia HH:MM — godziny po 22:00 liczą się × 1,5"},
                 "night_hours": {"type": "number", "description": "Zamiast start: ile godzin wypada po 22:00"},
-                "days": {"type": "integer", "description": "Ile dni z rzędu (domyślnie 1); 2 dni −10%, 3+ −15%"},
+                "days": {"type": "integer", "description": "Ile dni z rzędu (domyślnie 1); od 2 dni −15%"},
             },
             "required": [],
         },
@@ -4223,6 +4241,10 @@ def _assistant_execute(name, inp, user):
                             "offer_id": offer.id}, ensure_ascii=False), \
             f"Przygotowano ofertę {data['price']} dla {to_addr}{target} — do sprawdzenia w CRM"
 
+    if name == "send_offer":
+        out, action = send_offer_tool(inp, user)
+        return _json.dumps(out, ensure_ascii=False), action
+
     if name == "quote_price":
         hours = int(inp.get("hours") or 8)
         if hours not in pricing.HOUR_FACTORS:
@@ -4573,7 +4595,7 @@ def _assistant_system_prompt(user):
         "Gdy mail dotyczy leada, znajdź jego adres przez find_leads/get_lead i podaj lead_id (wysyłka zapisze się w komentarzach). "
         "Jeśli użytkownik nie podyktował treści, napisz krótki, profesjonalny mail po polsku i podpisz: imię rozmówcy, zespół 33bots. "
         "Wysyłaj od razu, gdy polecenie jest jednoznaczne; dopytaj tylko, gdy adresat albo cel maila są niejasne. Po wysłaniu zacytuj, co poszło i do kogo.\n"        "- Oferty z PDF: prepare_offer tworzy ofertę w firmowym layoucie i mail jako szkic w CRM — nic nie wysyła. "
-        "Podaj użytkownikowi link do podglądu; wysyłkę klika on sam w CRM. Nie wysyłaj ofert przez send_email. "
+        "Podaj użytkownikowi link do podglądu; wysyła on sam w CRM albo Ty przez send_offer, gdy kazał wysłać. Nie wysyłaj ofert przez send_email. "
         "Nazwa klienta = oficjalna nazwa firmy; pisz 'Unitree G1' i 'personalizacja osobowości i wiedzy robota'.\n"
 
         "- Odpowiadaj po polsku, krótko i konkretnie. Po wykonaniu zmian podsumuj w 1-2 zdaniach, co zrobiłeś."

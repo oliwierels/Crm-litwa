@@ -6,7 +6,7 @@ Zasady wspólne — stawki każdego rynku są w market.py (zmiana w Railway: CAL
 - każda godzina po 22:00 (do 6:00 rano) liczy się × 1,5 stawki godzinowej pakietu,
 - dojazd (razem z noclegami) nie może być więcej niż 30% ceny — jeśli jest, cena idzie w górę tak, żeby stanowił
   dokładnie 30% (daleki wyjazd zabiera cały dzień ekipy),
-- kilka dni z rzędu: 2 dni −10%, 3 dni i więcej −15% od całości,
+- kilka dni z rzędu: od 2 dni −15% od całości,
 - cena do oferty: pełne setki (reszta od `round_up_from` w górę → następna setka).
 
 Polska (PLN, z Warszawy albo z Katowic): 8 h = 5 500 zł, 1,50 zł/km; nocleg 300 zł dopiero powyżej 300 km — bliżej
@@ -81,7 +81,7 @@ NIGHT_FROM, NIGHT_TO = 22, 6   # godziny nocne: od 22:00 do 6:00
 NIGHT_MULT = 1.5               # godzina nocna = 1,5 × stawka godzinowa pakietu
 LODGING_KM = _DEFAULT["lodging_from_km"] or 0  # 0 = nocleg zawsze
 LODGING_COST = _DEFAULT["lodging"]
-DAY_DISCOUNTS = {2: 0.10, 3: 0.15}  # rabat od całości; więcej dni = jak za 3
+DAY_DISCOUNTS = {2: 0.15}  # rabat od całości od 2 dni; więcej dni = tak samo (jak na 33bots.pl)
 MAX_DAYS = 7
 
 DEPARTURES = {k: v[0] for k, v in _DEFAULT["departures"].items()}
